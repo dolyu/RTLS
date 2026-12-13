@@ -8,7 +8,7 @@
 | Gate | 내용 | 판정 | 근거 (증거 파일) |
 |---|---|---|---|
 | Gate 1 | UWB 거리/위치 데이터 획득 | **Pass** (조건부) | `docs/evidence/gate1/gate1_*_raw_*.log`, `docs/evidence/range_sample_*_4anchor_20261213.txt`. 원시 거리 +0.6 m 편향 → 공통 보정 −0.6 m 적용 후 P95 0.07 m |
-| Gate 2 | Alive (Heartbeat) 전달 | **Blocked** | 펌웨어(`firmware/rtls_tag` v2, `firmware/hb_generator`)와 엔진 판정 로직, 단위시험은 완료. 하드웨어 시험(T05/T06)은 담당자 요청으로 보류(2026-12-14). AT+DATA → 앵커 AT+RDATA 수신은 실기 미검증 |
+| Gate 2 | Alive (Heartbeat) 전달 | **Blocked** (전송 경로는 확인) | 태그 v2 업로드 후 `AT+DATA` → 4개 앵커 모두 `AT+RDATA=Tag,0,<local_time>,12,0\|3C82\|00580` 수신, `anchor/<A>/alive` 발행, 엔진 dedup(앵커 4개 × 5 Hz → 상태 5 Hz) 확인. Heartbeat 입력 미연결이라 NOT_ALIVE로 정상 표시. 신호 발생기 연결 시험(T05/T06)은 담당자 요청으로 보류 |
 | Gate 3 | 분산 Pi 4대 MQTT 통합 | **Pass** | 4대 collector가 `rtls/v1/anchor/A0~A3/*`, `gateway/pi01~04/status` 발행 확인, T07 결과 |
 | Gate 4 | 토픽 규격 / 파싱 오류 처리 | **Pass** | `gateway/uwb_parser.py`, `tests/test_pipeline.py` (11 passed), mosquitto_sub 확인. 잘못된 mask·0 거리·파싱 실패를 경고 + 카운터(`counters_total`)로 집계 |
 | Gate 5 | 품질 저하 시 오판 방지 | **Pass** (부분) / 다중 로봇 Blocked | `tests/results/gate5_anchor_block_20261214.txt`, `gate5_two_anchors_blocked_api_status.json`. 앵커 1개 차단 → degraded, 2개 차단 → invalid + stale, 잘못된 위치를 유효로 발행하지 않음. 이동 태그·4대 동시는 태그 1대뿐이라 미실시 |
@@ -39,10 +39,11 @@
 ### T03 이동 추적 — **Blocked**
 이동 경로 참값(줄자/레일) 시험 미실시. 담당자가 태그를 들고 이동하는 시험 필요.
 
-### T04 갱신율 / 다중 태그 — **Fail (갱신율)**, 다중 태그 **Blocked**
-- 현재 설정 CAP 64,10,1 → 태그당 약 1.5 Hz (T09 초기 측정 1.53 Hz). 목표 ≥ 5 Hz 미달.
-- 개선안: 태그·앵커 전부 `AT+SETCAP=4,10,1` (4 × 10 ms = 25 Hz). 태그 펌웨어 v2에 반영했으나 태그가 PC에 연결되지 않아 미적용.
-- R1~R3 태그 없음(담당자 요청으로 연기).
+### T04 갱신율 / 다중 태그 — 갱신율 재측정 중, 다중 태그 **Blocked**
+- CAP 64,10,1에서는 태그당 1.56 Hz로 목표(≥ 5 Hz) 미달 (`tests/results/t09_run1_aborted_20261214.json`).
+- 2026-12-14 08:30 KST 태그 v2(pi01 USB에서 esptool로 업로드)와 앵커 4대를 `CAP 4,10,1`로 변경 (`docs/evidence/anchor_cap_change_20261214.txt`). 변경 직후 10 s 동안 4앵커 유효 위치 273개 = **약 27 Hz**.
+- 10분 측정 결과: `tests/results/t04_rate_R0_10min_20261214.json` (자동 기록).
+- R1~R3 태그 없음(담당자 요청으로 연기) → 4대 동시 조건은 Blocked.
 
 ### T05 / T06 Alive 판정·상태 차단 — **Blocked**
 담당자 요청으로 보류. 준비 완료 항목: 태그 v2 (IO7 Heartbeat, 2 s 타임아웃, 부팅 2 s 'U', 0.2 s마다 `AT+DATA` "alive|boot|seq", FLASH 버튼으로 상태 전송 차단), WROOM 신호 발생기, 엔진 판정(ALIVE / NOT_ALIVE / UNKNOWN / OFFLINE, boot_id+seq 중복 제거) 단위시험.
@@ -68,16 +69,16 @@
 - 모든 메시지 `rx_ts_ms`(UTC epoch ms), SQLite `range`/`pos`/`alive`/`state_event` 테이블 long format, ts 인덱스.
 - 같은 UWB 주기는 `range_seq`로 묶어서 계산(Pi 간 시각 차이에 의존하지 않음).
 
-### T09 연속 운영 (8 h) — **진행 중**
-- 시작: 2026-12-14 07:50:29 KST (`T09_START_MS=1797202229993`), 기준선 `tests/results/t09_start_baseline.txt`.
-- 종료 후: `python3 ~/rtls/t09_report.py --start-ms 1797202229993` (pi01) → `tests/results/t09_report_*.json`.
-- 주의: 갱신율이 1.5 Hz이므로 작업지시서 식(유효 결과 / (시간 × 5 Hz))으로는 약 30 %가 나와 **Fail이 예상**된다. CAP 4,10,1 적용 후 재시험 필요.
+### T09 연속 운영 (8 h) — **진행 중 (2차)**
+- 1차: 07:50:29 시작, 0.65 h 뒤 설정 변경(CAP)으로 중단. 유효 1.56 Hz, 5 Hz 기준 유효율 31.2 % (`tests/results/t09_run1_aborted_20261214.json`) — 설정 문제로 중단, 판정 대상 아님.
+- 2차: 2026-12-14 08:35:31 KST 시작 (`T09_RUN2_START_MS=1797204931369`, `tests/results/t09_run2_start.txt`), CAP 4,10,1, 태그는 pi01 USB 전원.
+- 종료(16:35 KST) 후 자동 기록: `tests/results/t09_run2_report_20261214.json`, `t09_run2_end_services.txt`.
 
 ## 남은 이슈 / 개선안
 
-1. **갱신율 1.5 Hz** → 모든 장치 CAP 4,10,1 적용 (태그 PC 연결 필요). T04·T09 재시험.
+1. ~~갱신율 1.5 Hz~~ → CAP 4,10,1 적용 완료(약 27 Hz). 태그 4대가 되면 태그당 25 Hz 한계, 4대 동시 재측정 필요.
 2. **거리 편향 +0.6 m** → 앵커/태그 안테나 지연(AT+SETANT) 보정, 방향 의존성 확인. 현재는 엔진 공통 보정.
-3. **Alive 실기 검증** → AT+DATA/RDATA 동작과 실제 필드 형식 확인 후 `uwb_parser.parse_rdata` 맞춤. 실제 제어기 연결은 절연 DI(24 V → 3.3 V) 필수.
+3. **Alive 실기 검증** → RDATA 형식 확인·파서 동작 확인 완료. 남은 것은 Heartbeat 신호 발생기 연결 T05/T06. 실제 제어기 연결은 절연 DI(24 V → 3.3 V) 필수.
 4. **네트워크** → 작업지시서는 유선 LAN. 현재 Wi-Fi + DHCP. 운영 전 유선 + 고정 IP/DHCP 예약.
 5. **Broker 단일 장애점** (pi01) → 재시작 시 3 s 단절. 운영 시 이중화 또는 영속 세션/QoS1 큐 검토.
 6. **MQTT 평문** (격리 LAN 전제) → 외부 연결 시 TLS.

@@ -22,22 +22,22 @@
 
 | Anchor | Pi | UWB FW / HW | CFG (id,role,rate,filter) | CAP | PAN | RPT | 설치 좌표 x, y, z (m) |
 |---|---|---|---|---|---|---|---|
-| A0 | pi01 | v01_01_006 / v01_03_000 | 0,1,1,0 | 아래 참고 | 0000 | 1 | 0.0, 0.0, 1.0 |
-| A1 | pi02 | v01_01_006 / v01_03_000 | 1,1,1,0 | | 0000 | 1 | 1.5, 0.0, 1.0 |
-| A2 | pi03 | v01_01_006 / v01_03_000 | 2,1,1,0 | | 0000 | 1 | 0.0, 1.5, 1.0 |
-| A3 | pi04 | v01_01_006 / v01_03_000 | 3,1,1,0 | | 0000 | 1 | 1.5, 1.5, 1.0 |
+| A0 | pi01 | v01_01_006 / v01_03_000 | 0,1,1,0 | 4,10,1 | 0000 | 1 | 0.0, 0.0, 1.0 |
+| A1 | pi02 | v01_01_006 / v01_03_000 | 1,1,1,0 | 4,10,1 | 0000 | 1 | 1.5, 0.0, 1.0 |
+| A2 | pi03 | v01_01_006 / v01_03_000 | 2,1,1,0 | 4,10,1 | 0000 | 1 | 0.0, 1.5, 1.0 |
+| A3 | pi04 | v01_01_006 / v01_03_000 | 3,1,1,0 | 4,10,1 | 0000 | 1 | 1.5, 1.5, 1.0 |
 
 - 시험 공간: 1.5 m 정사각형 (작업지시서 예시 10 × 10 m보다 작음). z = 안테나 중심 높이.
 - 변경 전 설정 백업: `docs/evidence/anchor_cfg_backup_20261213.txt` (공장 기본값 3대 + 예전 A0 1대).
-- CAP 이력: 64,10,1 (약 1.5 Hz) → 4,10,1 (태그 4대 × 10 ms = 25 Hz 목표, `docs/test_results.md` 참고).
+- CAP 이력: 64,10,1 (약 1.5 Hz) → **4,10,1** (2026-12-14 08:30 KST, 앵커 4대 + 태그, `docs/evidence/anchor_cap_change_20261214.txt`).
 
 ## UWB Tag / Robot Node (MaUWB ESP32-S3, "ESP32-S3 AT UWB Pro with Display v1.0")
 
 | Robot | UWB tag id | ESP32-S3 MAC | UWB FW | 펌웨어 | Heartbeat 입력 |
 |---|---|---|---|---|---|
-| R0 | 0 | 28:84:85:21:6c:ec | v01_01_006 | `firmware/rtls_tag` (TAG_ID 0) | IO7 (3.3 V) |
+| R0 | 0 | 28:84:85:21:6c:ec | v01_01_006 | `firmware/rtls_tag` v2 (TAG_ID 0), 2026-12-14 업로드 | IO7 (3.3 V, 미연결) |
 
-- 업로드 포트: RST 버튼 위 USB-C (ESP32-S3 native USB, PC에서 COM5). 다른 USB-C는 CH340K → UWB AT 중계.
+- 업로드 포트: RST 버튼 위 USB-C (ESP32-S3 native USB, PC에서 COM5, pi01에서 /dev/ttyACM0). 현재 pi01 USB에 꽂혀 전원 공급 중. 다른 USB-C는 CH340K → UWB AT 중계.
 - 원래 들어 있던 제조사 예제(Tag ID 3, 부팅 때마다 AT+RESTORE) 플래시 백업: `fw_backup/R0_esp32s3_first4MB_20261213.bin` (저장소 밖, 4 MB).
 - 제조사 저장소: Makerfabs/MaUWB_ESP32S3-with-STM32-AT-Command commit `34da49feb94065527f1053906816d27216b1d500`.
 - Arduino: arduino-cli 1.6.0, esp32:esp32 core (Espressif 공식 index), Adafruit SSD1306 / GFX.

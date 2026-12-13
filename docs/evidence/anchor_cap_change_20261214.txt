@@ -1,0 +1,18 @@
+rtls-pi01 before: AT+GETCAP=64,10,1
+OKs: 2
+ AT+GETCAP=4,10,1  AT+GETCFG=0,1,1,0  AT+GETPAN=0000 
+rtls-pi02 before: AT+GETCAP=64,10,1
+OKs: 2
+ AT+GETCAP=4,10,1  AT+GETCFG=1,1,1,0  AT+GETPAN=0000 
+OKs: 3
+ AT+GETCAP=4,10,1  AT+GETCFG=2,1,1,0  AT+GETPAN=0000 
+OKs: 2
+ AT+GETCAP=64,10,1  AT+GETCFG=3,1,1,0  AT+GETPAN=0000 
+>> AT+SETCAP=4,10,1
+   OK
+>> AT+SAVE
+   OK
+>> AT+RESTART
+   UWB Module Role:Anc, Id:3, Rate:6.8M, Filter:0, AntTx:16336, AutoRpt:1, PA:1, Power:FD, PanID:0000, ExtMode:1, slotsNum��4, slotPeriod:10
+   AT+GETCAP=4,10,1
+note: pi03 'before' line not captured (read timing); all four anchors were 64,10,1 per anchor_cfg / RESTART banners of 2026-12-14 07:47 (slotsNum 64)
