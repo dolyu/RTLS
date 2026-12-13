@@ -1,0 +1,100 @@
+>>> AT+GETVER?
+AT+GETVER=software:v01_01_006,hardware:v01_03_000
+
+>>> AT+GETCFG?
+AT+GETCFG=0,1,1,1
+
+>>> AT+GETCAP?
+AT+GETCAP=10,10,0
+
+>>> AT+GETRPT?
+AT+GETRPT=1
+
+>>> AT?
+OK
+
+>>> AT+SETCFG=0,1,1,0
+OK
+
+>>> AT+SETCAP=4,25,0
+OK
+
+>>> AT+SETRPT=1
+OK
+
+>>> AT+SAVE
+OK
+
+Traceback (most recent call last):
+  File "D:\project\crois\RTLS\rtls_test\at_tool.py", line 76, in <module>
+    main()
+  File "D:\project\crois\RTLS\rtls_test\at_tool.py", line 61, in main
+    setup(ser, args.anchor, 1)
+  File "D:\project\crois\RTLS\rtls_test\at_tool.py", line 43, in setup
+    send(ser, "AT+RESTART", wait=3)
+  File "D:\project\crois\RTLS\rtls_test\at_tool.py", line 25, in send
+    print(f">>> {cmd}\n{out}\n")
+UnicodeEncodeError: 'cp949' codec can't encode character '\ufffd' in position 70: illegal multibyte sequence
+>>> AT?
+OK
+
+>>> AT+GETCFG?
+AT+GETCFG=0,1,1,0
+
+>>> AT+GETCAP?
+AT+GETCAP=4,25,0
+
+>>> AT+GETRPT?
+AT+GETRPT=1
+
+# 2026-12-12T01:16:09+09:00 A0 aligned to R0 sketch config (PAN 0000, CAP 64,10,1). Before: PAN=1111 CAP=4,25,0
+>>> AT+SETPAN=0
+OK
+
+>>> AT+SETCAP=64,10,1
+OK
+
+>>> AT+SAVE
+OK
+
+>>> AT+RESTART
+OK
+Master/Slaver flash normal
+ReadCheck MasterCheck\xa3\xba4216458A SlaverCheck4216458A
+*******************System Parameter*******************
+   UWB Module Compile:11:15:58 Nov 12 2025
+   UWB Module Software:v01_01_006
+   UWB Module Hardware:v01_03_000
+   UWB Module Flag:AAAA
+   UWB Module BootT:8
+   UWB Module Error_Bit1:0, Error_Bit2:0, Error_Bit3:0, Error_Bit4:0, Error_Bit5:0
+   UWB Module Role:Anc, Id:0, Rate:6.8M, Filter:0, AntTx:16336, AutoRpt:1, PA:1, Power:FD, PanID:0000, ExtMode:1, slotsNum\xa3\xba64, slotPeriod:10
+******************************************************
+
+portGetTickCnt:1431, scale:0.857, rtcCount1706
+Anc start run, Id:0, Rate:6.8M
+AT+RANGE=tid:3,mask:01,seq:56,range:(0,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+
+>>> AT+GETCFG?
+AT+GETCFG=0,1,1,0
+AT+RANGE=tid:3,mask:01,seq:62,range:(84,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+AT+RANGE=tid:3,mask:01,seq:63,range:(84,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+
+>>> AT+GETCAP?
+AT+GETCAP=64,10,1
+AT+RANGE=tid:3,mask:01,seq:64,range:(82,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+AT+RANGE=tid:3,mask:01,seq:65,range:(84,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+AT+RANGE=tid:3,mask:01,seq:66,range:(85,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+
+>>> AT+GETPAN?
+AT+GETPAN=0000
+AT+RANGE=tid:3,mask:01,seq:67,range:(85,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+AT+RANGE=tid:3,mask:01,seq:68,range:(84,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+AT+RANGE=tid:3,mask:01,seq:69,range:(85,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+
+>>> AT+GETRPT?
+AT+GETRPT=1
+AT+RANGE=tid:3,mask:01,seq:70,range:(77,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+AT+RANGE=tid:3,mask:01,seq:71,range:(84,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+AT+RANGE=tid:3,mask:01,seq:72,range:(82,0,0,0,0,0,0,0),ancid:(0,-1,-1,-1,-1,-1,-1,-1)
+

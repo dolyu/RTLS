@@ -1,0 +1,14 @@
+# secrets never in git
+*.env
+rtls.env
+*.passwd
+# build / runtime
+build/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.bin
+*.elf
+*.map
+*.sqlite*

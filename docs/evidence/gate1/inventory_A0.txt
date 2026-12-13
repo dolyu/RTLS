@@ -1,0 +1,24 @@
+﻿# A0 (MaUWB Direct) inventory BEFORE config  COM4 CH340K 1A86:7522 LOCATION=1-5  2026-12-12T01:01:17
+# Note: this FW answers queries only with '?' suffix (AT+GETCFG? not AT+GETCFG)
+# Restore: AT+SETCFG=0,1,1,1 / AT+SETCAP=10,10,0 / AT+SETRPT=1 / AT+SAVE
+PASSIVE: b''
+>>> AT? 
+ OK
+
+
+>>> AT+GETCFG? 
+ AT+GETCFG=0,1,1,1
+
+
+>>> AT+GETVER? 
+ AT+GETVER=software:v01_01_006,hardware:v01_03_000
+
+
+>>> AT+GETRPT? 
+ AT+GETRPT=1
+
+
+>>> AT+GETCAP? 
+ AT+GETCAP=10,10,0
+
+

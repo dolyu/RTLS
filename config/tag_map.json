@@ -1,0 +1,7 @@
+{
+  "_comment": "UWB tag id -> Robot id (fixed mapping, work instruction 05-2)",
+  "0": "R0",
+  "1": "R1",
+  "2": "R2",
+  "3": "R3"
+}

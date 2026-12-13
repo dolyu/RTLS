@@ -1,0 +1,85 @@
+# R0 (MaUWB_ESP32S3) inventory  2026-12-12T01:16:48+09:00
+# Right USB-C = COM6 CH340K 1A86:7522 LOCATION=1-1 (AT relay). Left USB-C = COM5 ESP32-S3 native USB 303A:1001 SER=28:84:85:21:6C:EC (no AT, write timeout)
+# ESP32 sketch banner: 'Hello! ESP32-S3 AT command V1.0 Test'. On every boot it sends AT+RESTORE then sets Tag id 3, CAP 64,10,1, RPT 1, PAN 0, SAVE, RESTART.
+# => settings changed over AT are overwritten at next reset/power-on. Opening COM6 can reset the ESP32.
+# UWB FW: software v01_01_006, hardware v01_03_000 (compiled Nov 12 2025)
+# After boot: GETCFG=3,0,1,0  GETCAP=64,10,1  GETRPT=1  PanID 0000
+
+## probe COM6
+PASSIVE 4s: OK
+
+AT+SETRPT=1
+OK
+
+AT+SETPAN=0
+
+>>> AT? 
+ OK
+
+AT+SAVE
+
+>>> AT+GETVER? 
+ OK
+
+AT+RESTART
+
+>>> AT+GETCFG? 
+ OK
+Master/Slaver flash normal
+ReadCheck MasterCheck\xa3\xba42194583 SlaverCheck42194583
+*******************System Parameter*******************
+   UWB Module Compile:11:15:58 Nov 12 2025
+   UWB Module Software:v01_01_006
+   UWB Module Hardware:v01_03_000
+   UWB Module Flag:AAAA
+   UWB Module BootT:2
+   UWB Module Error_Bit1:0, Error_Bit2:0, Error_Bit3:0, Error_Bit4:0, Error_Bit5:0
+   UWB Module Role:Tag, Id:3, Rate:6.8M, Filter:0, AntTx:16336, AutoRpt:1, PA:1, Power:FD, PanID:0000, ExtMode:1, slotsNum\xa3\xba64, slotPeriod:10
+******************************************************
+
+portGetTickCnt:1436, scale:0.862, rtcCount1703
+Tag start run, Id:3, Rate:6.8M
+
+OK
+AT+GETVER=software:v01_01_006,hardware:v01_03_000
+AT+GETCFG=3,0,1,0
+
+>>> AT+GETCAP? 
+ AT+GETCAP=64,10,1
+
+>>> AT+GETRPT? 
+ AT+GETRPT=1
+
+
+## boot log COM6
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x118c
+load:0x403c8700,len:0x4
+load:0x403c8704,len:0xc20
+load:0x403cb700,len:0x30e0
+entry 0x403c88b8
+Hello! ESP32-S3 AT command V1.0 TestAT?
+\xf8OK
+
+AT+RESTORE
+OK
+Master/Slaver flash normal
+ReadCheck MasterCheck\xa3\xba41E05692 SlaverCheck41E05692
+*******************System Parameter*******************
+   UWB Module Compile:11:15:58 Nov 12 2025
+   UWB Module Software:v01_01_006
+   UWB Module Hardware:v01_03_000
+   UWB Module Flag:AAAA
+   UWB Module BootT:1
+   UWB Module Error_Bit1:0, Error_Bit2:0, Error_Bit3:0, Error_Bit4:0, Error_Bit5:0
+   UWB Module Role:None, Id:-1, Rate:6.8M, Filter:1, AntTx:16336, AutoRpt:1, PA:1, Power:FD, PanID:1111, ExtMode:0, slotsNum\xa3\xba10, slotPeriod:10
+******************************************************
+
+portGetTickCnt:1437, scale:0.863, rtcCount1704
+
+AT+SETCFG=3,0,1,0
+

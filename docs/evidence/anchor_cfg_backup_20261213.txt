@@ -1,0 +1,25 @@
+# UWB 앵커 설정 백업 (변경 전) 2026-12-13 19:52:30  / CFG=id,role,rate,filter  CAP=tag_cap,slot_ms,extMode
+== rtls-pi01 (192.168.45.121) port=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 (ttyUSB0)
+   AT+GETCFG=0,1,1,1
+   AT+GETCAP=10,10,0
+   AT+GETRPT=1
+   AT+GETPAN=1111
+   AT+GETVER=software:v01_01_006,hardware:v01_03_000
+== rtls-pi02 (192.168.45.188) port=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 (ttyUSB0)
+   AT+GETCFG=0,1,1,1
+   AT+GETCAP=10,10,0
+   AT+GETRPT=1
+   AT+GETPAN=1111
+   AT+GETVER=software:v01_01_006,hardware:v01_03_000
+== rtls-pi03 (192.168.45.100) port=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 (ttyUSB0)
+   AT+GETCFG=0,1,1,1
+   AT+GETCAP=10,10,0
+   AT+GETRPT=1
+   AT+GETPAN=1111
+   AT+GETVER=software:v01_01_006,hardware:v01_03_000
+== rtls-pi04 (192.168.45.137) port=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 (ttyUSB0)
+   AT+GETCFG=0,1,1,0
+   AT+GETCAP=64,10,1
+   AT+GETRPT=1
+   AT+GETPAN=0000
+   AT+GETVER=software:v01_01_006,hardware:v01_03_000

@@ -1,0 +1,14 @@
+Gate 5 / T03-partial: anchor blocking test (2026-12-14 KST 07:47-07:49), tag R0 stationary near (1.12, 0.40)
+Method: anchor PAN changed 0000 -> 4321 (AT+SETPAN, SAVE, RESTART) so it stops ranging with the tag; restored to 0000 afterwards and verified (AT+GETPAN=0000, AT+GETCFG unchanged).
+
+Step 1  A3 blocked  (t=1797202052043)
+  first robot/R0/state with n_anchors=3 after 6.2 s
+  state: pos_valid=true, quality.grade=degraded, n_anchors=3, residual 0.213 m, x=1.139 y=0.388
+  pos table: 3 anchors -> 16 valid (mean residual 0.233), 4 anchors -> 7 valid (before switch)
+Step 2  A3 + A2 blocked
+  state: pos_valid=false, pos_stale=true, quality.grade=invalid, reason "only 2 anchors", last valid x/y kept (1.148, 0.414)
+  pos table: 2 anchors -> 17 rows pos_valid=0, no wrong position published as valid
+  dashboard API snapshot: tests/results/gate5_two_anchors_blocked_api_status.json
+Restore: A2, A3 PAN 0000, collectors restarted, 4-anchor solutions resumed (4|1|7 in 5 s).
+
+Not done: moving-tag test and 4 robots simultaneously (only 1 tag available; owner postponed R1-R3).

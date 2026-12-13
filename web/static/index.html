@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CROIS RTLS 관제</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --mute:#6b7383; --line:#e2e5ea;
+          --ok:#1f9d55; --bad:#d64545; --warn:#c98a00; --off:#718096; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; }
+  #conn { font-size:12px; padding:2px 8px; border-radius:10px; background:#eee; color:var(--mute); }
+  #conn.on { background:#e3f5ea; color:var(--ok); }
+  main { display:grid; grid-template-columns: minmax(360px, 1fr) 420px; gap:16px; padding:16px 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .card h2 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; }
+  #map { width:100%; aspect-ratio:1/1; display:block; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
+  th { color:var(--mute); font-weight:600; }
+  .badge { font-size:11px; padding:1px 7px; border-radius:9px; font-weight:600; white-space:nowrap; }
+  .b-ok { background:#e3f5ea; color:var(--ok); } .b-bad { background:#fde8e8; color:var(--bad); }
+  .b-warn { background:#fdf3dc; color:var(--warn); } .b-off { background:#edf2f7; color:var(--off); }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  .sub { color:var(--mute); font-size:12px; }
+  #chart { width:100%; height:180px; display:block; }
+  .full { grid-column: 1 / -1; }
+  .side { display:flex; flex-direction:column; gap:16px; }
+  .legend { font-size:12px; color:var(--mute); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>CROIS RTLS 관제</h1>
+  <span id="conn">연결 중…</span>
+  <span class="legend" id="clock"></span>
+</header>
+<main>
+  <section class="card">
+    <h2>위치 지도 (단위 m, 원점 A0) · 흐린 점 = 마지막 위치(stale)</h2>
+    <canvas id="map"></canvas>
+  </section>
+  <div class="side">
+    <section class="card">
+      <h2>로봇</h2>
+      <table>
+        <thead><tr><th>로봇</th><th>위치 (m)</th><th>Alive</th><th>위치 품질</th></tr></thead>
+        <tbody id="robots"><tr><td colspan="4" class="sub">데이터 기다리는 중</td></tr></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>Pi · 앵커 상태</h2>
+      <table>
+        <thead><tr><th>앵커</th><th>Pi</th><th>게이트웨이</th><th>USB</th><th>거리 수신</th></tr></thead>
+        <tbody id="anc"></tbody>
+      </table>
+      <div class="legend" style="margin-top:6px">2초 이상 수신이 없으면 STALE · OFFLINE</div>
+    </section>
+  </div>
+  <section class="card full">
+    <h2>최근 5분 X · Y <span class="legend" id="chartLegend"></span></h2>
+    <canvas id="chart"></canvas>
+  </section>
+</main>
+<script>
+const STALE_MS = 2000, TRAIL_MS = 30000, CHART_MS = 5 * 60000;
+const COLORS = {R0: "#2b6cb0", R1: "#dd6b20", R2: "#2f855a", R3: "#805ad5"};
+const ALIVE_BADGE = {ALIVE: ["b-ok", "ALIVE"], NOT_ALIVE: ["b-bad", "NOT ALIVE"], UNKNOWN: ["b-warn", "UNKNOWN"], OFFLINE: ["b-off", "OFFLINE"]};
+const GRADE = {good: ["b-ok", "좋음"], degraded: ["b-warn", "저하"], invalid: ["b-bad", "무효"]};
+const PIS = {A0: "pi01", A1: "pi02", A2: "pi03", A3: "pi04"};
+let anchors = {}, clockOffset = 0;
+const robots = {}, trails = {}, series = {}, rate = {}, anchorRx = {}, gateways = {};
+const srvNow = () => Date.now() + clockOffset;
+const color = t => COLORS[t] || "#4a5568";
+
+async function init() {
+  anchors = (await (await fetch("/api/anchors")).json()).anchors;
+  applySnapshot(await (await fetch("/api/status")).json());
+  for (const tag of ["R0", "R1", "R2", "R3"]) {
+    const h = await (await fetch(`/api/history?tag=${tag}&from=${srvNow() - CHART_MS}`)).json();
+    if (!h.points.length) continue;
+    series[tag] = h.points.filter(p => p.pos_valid).map(p => ({t: p.ts_ms, x: p.x_m, y: p.y_m}));
+    trails[tag] = series[tag].filter(p => p.t > srvNow() - TRAIL_MS);
+  }
+  connect();
+  setInterval(syncClock, 10000);
+  requestAnimationFrame(draw);
+}
+async function syncClock() {
+  try { const st = await (await fetch("/api/status")).json(); clockOffset = st.server_ts_ms - Date.now(); } catch (e) {}
+}
+function applySnapshot(st) {
+  clockOffset = st.server_ts_ms - Date.now();
+  Object.assign(robots, st.robots || {});
+  Object.assign(anchorRx, st.anchor_rx || {});
+  Object.assign(gateways, st.gateways || {});
+}
+function onState(s) {
+  const tag = s.tag_id, prev = robots[tag];
+  robots[tag] = s;
+  (rate[tag] = rate[tag] || []);
+  if (s.pos_valid && s.pos_ts_ms && (!prev || prev.pos_ts_ms !== s.pos_ts_ms)) {
+    rate[tag].push(srvNow());
+    const p = {t: s.pos_ts_ms, x: s.x_m, y: s.y_m};
+    (trails[tag] = trails[tag] || []).push(p);
+    (series[tag] = series[tag] || []).push(p);
+  }
+}
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  const conn = document.getElementById("conn");
+  ws.onopen = () => { conn.textContent = "실시간 연결됨"; conn.className = "on"; };
+  ws.onclose = () => { conn.textContent = "연결 끊김 · 재시도 중"; conn.className = ""; setTimeout(connect, 2000); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "snapshot") applySnapshot(m.data);
+    else if (m.type === "state") onState(m.data);
+    else if (m.type === "anchor") anchorRx[m.data.anchor_id] = m.data;
+    else if (m.type === "gateway") gateways[m.data.pi] = m.data;
+  };
+}
+function fit(canvas) {
+  const r = canvas.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(r.width * d) || canvas.height !== Math.round(r.height * d)) {
+    canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
+  }
+  const ctx = canvas.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0); return [ctx, r.width, r.height];
+}
+function drawMap() {
+  const [ctx, W, H] = fit(document.getElementById("map"));
+  ctx.clearRect(0, 0, W, H);
+  const xs = Object.values(anchors).map(a => a[0]), ys = Object.values(anchors).map(a => a[1]);
+  if (!xs.length) return;
+  const pad = 0.3, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  const m = 36, s = Math.min((W - 2 * m) / (x1 - x0), (H - 2 * m) / (y1 - y0));
+  const px = x => m + (x - x0) * s, py = y => H - m - (y - y0) * s;
+  const step = (x1 - x0) > 6 ? 1 : 0.25, major = step * 2;
+  ctx.lineWidth = 1; ctx.font = "11px system-ui"; ctx.fillStyle = "#6b7383";
+  for (let g = Math.ceil(x0 / step) * step; g <= x1; g += step) {
+    const isM = Math.abs(g / major - Math.round(g / major)) < 1e-6;
+    ctx.strokeStyle = isM ? "#e2e5ea" : "#f0f2f5";
+    ctx.beginPath(); ctx.moveTo(px(g), py(y0)); ctx.lineTo(px(g), py(y1)); ctx.stroke();
+    if (isM) ctx.fillText(g.toFixed(1), px(g) - 8, H - m + 16);
+  }
+  for (let g = Math.ceil(y0 / step) * step; g <= y1; g += step) {
+    const isM = Math.abs(g / major - Math.round(g / major)) < 1e-6;
+    ctx.strokeStyle = isM ? "#e2e5ea" : "#f0f2f5";
+    ctx.beginPath(); ctx.moveTo(px(x0), py(g)); ctx.lineTo(px(x1), py(g)); ctx.stroke();
+    if (isM) ctx.fillText(g.toFixed(1), 6, py(g) + 4);
+  }
+  const order = ["A0", "A1", "A3", "A2"].filter(k => anchors[k]);
+  ctx.strokeStyle = "#c3c9d3"; ctx.setLineDash([4, 4]); ctx.beginPath();
+  order.forEach((k, i) => { const a = anchors[k]; i ? ctx.lineTo(px(a[0]), py(a[1])) : ctx.moveTo(px(a[0]), py(a[1])); });
+  ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+  const now = srvNow();
+  for (const [k, a] of Object.entries(anchors)) {
+    const rx = anchorRx[k], live = rx && rx.last_range_ms && now - rx.last_range_ms < STALE_MS;
+    ctx.fillStyle = live ? "#4a5568" : "#d64545";
+    ctx.fillRect(px(a[0]) - 7, py(a[1]) - 7, 14, 14);
+    ctx.fillStyle = "#1d2330"; ctx.font = "bold 12px system-ui";
+    ctx.fillText(`${k}${live ? "" : " (STALE)"}`, px(a[0]) + 10, py(a[1]) - 8);
+  }
+  for (const [tag, tr] of Object.entries(trails)) {
+    trails[tag] = tr.filter(p => p.t > now - TRAIL_MS);
+    ctx.strokeStyle = color(tag) + "55"; ctx.lineWidth = 2; ctx.beginPath();
+    trails[tag].forEach((p, i) => i ? ctx.lineTo(px(p.x), py(p.y)) : ctx.moveTo(px(p.x), py(p.y))); ctx.stroke();
+  }
+  for (const [tag, r] of Object.entries(robots)) {
+    if (r.x_m == null) continue;
+    const fresh = r.pos_valid && !r.pos_stale;
+    ctx.globalAlpha = fresh ? 1 : 0.35;
+    ctx.fillStyle = color(tag);
+    ctx.beginPath(); ctx.arc(px(r.x_m), py(r.y_m), 9, 0, 2 * Math.PI); ctx.fill();
+    if (r.alive_state === "NOT_ALIVE") { ctx.strokeStyle = "#d64545"; ctx.lineWidth = 3; ctx.stroke(); }
+    ctx.fillStyle = "#1d2330"; ctx.font = "bold 13px system-ui";
+    ctx.fillText(tag + (fresh ? "" : " (stale)"), px(r.x_m) + 12, py(r.y_m) + 4);
+    ctx.globalAlpha = 1;
+  }
+}
+function drawChart() {
+  const [ctx, W, H] = fit(document.getElementById("chart"));
+  ctx.clearRect(0, 0, W, H);
+  const now = srvNow(), t0 = now - CHART_MS;
+  const vals = Object.values(anchors).flatMap(a => [a[0], a[1]]);
+  const vmin = Math.min(0, ...vals) - 0.2, vmax = Math.max(...vals, 1) + 0.2;
+  const l = 34, r = 8, tp = 8, b = 20;
+  const px = t => l + (t - t0) / CHART_MS * (W - l - r), py = v => tp + (vmax - v) / (vmax - vmin) * (H - tp - b);
+  ctx.font = "11px system-ui"; ctx.fillStyle = "#6b7383"; ctx.strokeStyle = "#eef0f3"; ctx.lineWidth = 1;
+  const gs = (vmax - vmin) > 6 ? 2 : 0.5;
+  for (let v = Math.ceil(vmin / gs) * gs; v <= vmax; v += gs) { ctx.beginPath(); ctx.moveTo(l, py(v)); ctx.lineTo(W - r, py(v)); ctx.stroke(); ctx.fillText(v.toFixed(1), 4, py(v) + 4); }
+  for (let mnt = 0; mnt <= 5; mnt++) ctx.fillText(mnt === 0 ? "지금" : `-${mnt}분`, px(now - mnt * 60000) - 12, H - 4);
+  const leg = [];
+  for (const [tag, ser] of Object.entries(series)) {
+    series[tag] = ser.filter(p => p.t > t0);
+    for (const [key, dash] of [["x", []], ["y", [5, 3]]]) {
+      ctx.strokeStyle = color(tag); ctx.setLineDash(dash); ctx.lineWidth = 1.5; ctx.beginPath(); let prev = null;
+      for (const p of series[tag]) {
+        if (!prev || p.t - prev.t > 3000) ctx.moveTo(px(p.t), py(p[key])); else ctx.lineTo(px(p.t), py(p[key]));
+        prev = p;
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    leg.push(`<span style="color:${color(tag)}">■</span> ${tag}`);
+  }
+  document.getElementById("chartLegend").innerHTML = leg.join(" ") + " · 실선 X / 점선 Y";
+}
+const fmtAge = ms => ms == null ? "–" : ms < 1000 ? `${ms} ms 전` : ms < 60000 ? `${(ms / 1000).toFixed(1)} 초 전` : `${Math.round(ms / 60000)} 분 전`;
+const badge = ([cls, text]) => `<span class="badge ${cls}">${text}</span>`;
+function drawPanel() {
+  const now = srvNow();
+  const tags = Object.keys(robots).sort();
+  if (tags.length) document.getElementById("robots").innerHTML = tags.map(tag => {
+    const r = robots[tag], q = r.quality || {};
+    rate[tag] = (rate[tag] || []).filter(t => t > now - 5000);
+    const xy = r.x_m == null ? "–" : `${r.x_m.toFixed(2)}, ${r.y_m.toFixed(2)}`;
+    const res = q.residual_m == null ? "" : ` · 잔차 ${(q.residual_m * 100).toFixed(0)} cm`;
+    return `<tr><td><span class="dot" style="background:${color(tag)}"></span><b>${tag}</b></td>
+      <td>${xy}<div class="sub">${(rate[tag].length / 5).toFixed(1)} Hz · ${fmtAge(r.pos_ts_ms ? Math.max(0, now - r.pos_ts_ms) : null)}${r.pos_stale ? " · stale" : ""}</div></td>
+      <td>${badge(ALIVE_BADGE[r.alive_state] || ["b-off", r.alive_state])}<div class="sub">${r.status ? `boot ${r.status.boot_id} · #${r.status.status_seq}` : "상태 미수신"}</div></td>
+      <td>${badge(GRADE[q.grade] || ["b-off", q.grade])}<div class="sub">앵커 ${q.n_anchors}개${res}${q.reason ? " · " + q.reason : ""}</div></td></tr>`;
+  }).join("");
+  document.getElementById("anc").innerHTML = Object.keys(anchors).sort().map(k => {
+    const pi = PIS[k] || "?", gw = gateways[pi], rx = anchorRx[k] || {};
+    const age = rx.last_range_ms ? now - rx.last_range_ms : null;
+    const gwOk = gw && gw.online && now - (gw.last_seen || 0) < 15000;
+    return `<tr><td><b>${k}</b></td><td>${pi}</td>
+      <td>${badge(gw ? (gwOk ? ["b-ok", "ONLINE"] : ["b-bad", "OFFLINE"]) : ["b-off", "정보 없음"])}</td>
+      <td>${gw ? badge(gw.serial_ok ? ["b-ok", "연결"] : ["b-bad", "끊김"]) : "–"}</td>
+      <td>${age == null ? badge(["b-bad", "수신 없음"]) : badge(age < STALE_MS ? ["b-ok", fmtAge(Math.max(0, age))] : ["b-bad", "STALE " + fmtAge(age)])}</td></tr>`;
+  }).join("");
+  document.getElementById("clock").textContent = new Date(now).toLocaleTimeString("ko-KR");
+}
+let lastPanel = 0;
+function draw(ts) {
+  drawMap();
+  if (ts - lastPanel > 250) { drawPanel(); drawChart(); lastPanel = ts; }
+  requestAnimationFrame(draw);
+}
+init();
+</script>
+</body>
+</html>

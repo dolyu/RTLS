@@ -1,0 +1,12 @@
+scenario,measured,elapsed_ms,result
+collector_restart_pi02,A1 range resumes,3475,{"topic": "rtls/v1/anchor/A1/range", "elapsed_ms": 3475, "msg_ts_ms": 1797168414727}
+usb_unplug_pi03,gateway reports serial_ok=false,4797,{"topic": "rtls/v1/gateway/pi03/status", "elapsed_ms": 4797, "msg_ts_ms": 1797168423123}
+usb_replug_pi03,A2 range resumes after replug,2466,{"topic": "rtls/v1/anchor/A2/range", "elapsed_ms": 2466, "msg_ts_ms": 1797168428137}
+engine_restart,robot/R0/state resumes,1787,{"topic": "rtls/v1/robot/R0/state", "elapsed_ms": 1787, "msg_ts_ms": 1797168433475}
+broker_restart,A3 range via broker resumes,2274,{"topic": "rtls/v1/anchor/A3/range", "elapsed_ms": 2274, "msg_ts_ms": 1797168439230}
+broker_restart,robot/R0/state resumes,3049,{"topic": "rtls/v1/robot/R0/state", "elapsed_ms": 3049, "msg_ts_ms": 1797168439993}
+lan_cut_pi04,LWT offline published,23484,{"topic": "rtls/v1/gateway/pi04/status", "elapsed_ms": 23484, "msg_ts_ms": 1797168467016}
+lan_cut_pi04,A3 range resumes (from radio on),7306,{"topic": "rtls/v1/anchor/A3/range", "elapsed_ms": 7306, "msg_ts_ms": 1797168490838}
+lan_cut_pi04,gateway online again (from radio on),9107,{"topic": "rtls/v1/gateway/pi04/status", "elapsed_ms": 9107, "msg_ts_ms": 1797168491841}
+lan_cut_pi04_keepalive5,LWT offline published,8010,{"topic": "rtls/v1/gateway/pi04/status", "elapsed_ms": 8010, "msg_ts_ms": 1797202272055}
+lan_cut_pi04_keepalive5,A3 range resumes (from radio on),6840,{"topic": "rtls/v1/anchor/A3/range", "elapsed_ms": 6840, "msg_ts_ms": 1797202310876}

@@ -1,0 +1,15 @@
+[Unit]
+Description=RTLS UWB USB collector (anchor -> MQTT)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=crois
+EnvironmentFile=/etc/rtls/rtls.env
+Environment=TAG_MAP=/etc/rtls/tag_map.json
+ExecStart=/home/crois/rtls-venv/bin/python -u /home/crois/rtls/gateway/collector.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

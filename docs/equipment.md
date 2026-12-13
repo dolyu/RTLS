@@ -1,0 +1,51 @@
+# 장비표 (FW / ID / IP / 설치 좌표)
+
+기준일 2026-12-13. 비밀번호는 이 저장소에 넣지 않는다 (Pi의 `/etc/rtls/rtls.env`, 권한 640).
+
+## Raspberry Pi (Gateway)
+
+| Pi | IP (DHCP, Wi-Fi) | wlan0 MAC | eth0 MAC | 모델 | Anchor | USB 포트 (by-id) | 서비스 |
+|---|---|---|---|---|---|---|---|
+| rtls-pi01 | 192.168.45.121 | dc:a6:32:9e:87:33 | dc:a6:32:9e:87:32 | Pi 4B Rev 1.2 | A0 | usb-1a86_USB_Serial-if00-port0 (ttyUSB0) | collector, mosquitto, engine, web |
+| rtls-pi02 | 192.168.45.188 | dc:a6:32:fe:13:b6 | dc:a6:32:fe:13:b5 | Pi 4B Rev 1.4 | A1 | 같음 | collector |
+| rtls-pi03 | 192.168.45.100 | dc:a6:32:fe:13:5e | dc:a6:32:fe:13:5c | Pi 4B Rev 1.4 | A2 | 같음 | collector |
+| rtls-pi04 | 192.168.45.137 | dc:a6:32:fe:13:83 | dc:a6:32:fe:13:82 | Pi 4B Rev 1.4 | A3 | 같음 | collector |
+
+- OS: Raspberry Pi OS (Debian 13 trixie), kernel 6.18.65+rpt-rpi-v8, 사용자 `crois` (dialout, 비밀번호 없는 sudo)
+- Python 3.13.5 venv `~/rtls-venv`: paho-mqtt 2.2.0, pyserial 3.5, numpy 2.5.5 (+ pi01: fastapi 0.168.0, uvicorn 0.56.0)
+- Broker: mosquitto 2.0.21 (pi01, 1883 평문, 인증 필수, 격리 LAN 전용)
+- 시간 동기: chrony, 4대 모두 NTP 대비 1 ms 이내 (2026-12-13 확인)
+- **작업지시서와 다른 점**: 유선 LAN이 아니라 Wi-Fi(2.4/5 GHz 공유기) 사용, IP는 DHCP. 운영 전 유선 LAN + DHCP 예약/고정 IP 권장.
+- CH340K는 시리얼 번호가 없어 by-id 경로가 4대 모두 같다 (Pi당 1개만 꽂으므로 문제 없음). 2개 이상 꽂으면 by-path 사용.
+
+## UWB Anchor (MaUWB Direct, CH340K, 115200 8N1)
+
+| Anchor | Pi | UWB FW / HW | CFG (id,role,rate,filter) | CAP | PAN | RPT | 설치 좌표 x, y, z (m) |
+|---|---|---|---|---|---|---|---|
+| A0 | pi01 | v01_01_006 / v01_03_000 | 0,1,1,0 | 아래 참고 | 0000 | 1 | 0.0, 0.0, 1.0 |
+| A1 | pi02 | v01_01_006 / v01_03_000 | 1,1,1,0 | | 0000 | 1 | 1.5, 0.0, 1.0 |
+| A2 | pi03 | v01_01_006 / v01_03_000 | 2,1,1,0 | | 0000 | 1 | 0.0, 1.5, 1.0 |
+| A3 | pi04 | v01_01_006 / v01_03_000 | 3,1,1,0 | | 0000 | 1 | 1.5, 1.5, 1.0 |
+
+- 시험 공간: 1.5 m 정사각형 (작업지시서 예시 10 × 10 m보다 작음). z = 안테나 중심 높이.
+- 변경 전 설정 백업: `docs/evidence/anchor_cfg_backup_20261213.txt` (공장 기본값 3대 + 예전 A0 1대).
+- CAP 이력: 64,10,1 (약 1.5 Hz) → 4,10,1 (태그 4대 × 10 ms = 25 Hz 목표, `docs/test_results.md` 참고).
+
+## UWB Tag / Robot Node (MaUWB ESP32-S3, "ESP32-S3 AT UWB Pro with Display v1.0")
+
+| Robot | UWB tag id | ESP32-S3 MAC | UWB FW | 펌웨어 | Heartbeat 입력 |
+|---|---|---|---|---|---|
+| R0 | 0 | 28:84:85:21:6c:ec | v01_01_006 | `firmware/rtls_tag` (TAG_ID 0) | IO7 (3.3 V) |
+
+- 업로드 포트: RST 버튼 위 USB-C (ESP32-S3 native USB, PC에서 COM5). 다른 USB-C는 CH340K → UWB AT 중계.
+- 원래 들어 있던 제조사 예제(Tag ID 3, 부팅 때마다 AT+RESTORE) 플래시 백업: `fw_backup/R0_esp32s3_first4MB_20261213.bin` (저장소 밖, 4 MB).
+- 제조사 저장소: Makerfabs/MaUWB_ESP32S3-with-STM32-AT-Command commit `34da49feb94065527f1053906816d27216b1d500`.
+- Arduino: arduino-cli 1.6.0, esp32:esp32 core (Espressif 공식 index), Adafruit SSD1306 / GFX.
+
+## 시험 지그
+
+| 장치 | 용도 | 펌웨어 |
+|---|---|---|
+| ESP32-WROOM-32D DevKit | Heartbeat 신호 발생기 (500 ms 토글 / 고정 HIGH / 고정 LOW) | `firmware/hb_generator` (GPIO25 출력) |
+
+절연 DI가 없으므로 3.3 V 시험 신호만 사용했다. 로봇 제어기 24 V DO 직결 금지.

@@ -1,0 +1,15 @@
+[Unit]
+Description=RTLS engine (position, Alive state, storage)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=crois
+EnvironmentFile=/etc/rtls/rtls.env
+Environment=ENGINE_CONFIG=/etc/rtls/engine.json
+ExecStart=/home/crois/rtls-venv/bin/python -u /home/crois/rtls/engine/engine.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

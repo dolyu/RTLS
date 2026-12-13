@@ -1,0 +1,27 @@
+{
+  "_comment": "Units m, UTC epoch ms. 1.5 m square test layout (2026-12-13). z = antenna centre height.",
+  "anchors": {
+    "A0": [0.0, 0.0, 1.0],
+    "A1": [1.5, 0.0, 1.0],
+    "A2": [0.0, 1.5, 1.0],
+    "A3": [1.5, 1.5, 1.0]
+  },
+  "tag_height": {"R0": 1.0, "R1": 1.0, "R2": 1.0, "R3": 1.0},
+  "default_tag_height": 1.0,
+  "range_scale": 1.0,
+  "range_offset_m": -0.6,
+  "range_offset_m_by_anchor": {},
+  "_offset_note": "common -0.6 m: best of tested options on 4 points (mean 9.5 cm). Per-anchor offsets were worse (direction-dependent bias).",
+  "range_min_m": 0.05,
+  "range_max_m": 30.0,
+  "group_window_ms": 100,
+  "max_data_age_ms": 1000,
+  "max_residual_m": 0.5,
+  "good_residual_m": 0.2,
+  "min_anchors": 3,
+  "min_area_m2": 0.5,
+  "offline_after_ms": 2000,
+  "status_timeout_ms": 2000,
+  "state_publish_hz": 5,
+  "data_dir": "/var/lib/rtls"
+}
