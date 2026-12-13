@@ -8,28 +8,38 @@
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --mute:#6b7383; --line:#e2e5ea;
           --ok:#1f9d55; --bad:#d64545; --warn:#c98a00; --off:#718096; }
   * { box-sizing: border-box; }
-  body { margin:0; font:14px/1.45 system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--ink); }
-  header { display:flex; align-items:center; gap:12px; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
+  html, body { height:100%; }
+  body { margin:0; height:100vh; overflow:hidden; display:flex; flex-direction:column; font:15px/1.45 system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--ink); }
+  header { flex:none; display:flex; align-items:center; gap:12px; padding:8px 18px; background:var(--card); border-bottom:1px solid var(--line); }
   header h1 { font-size:17px; margin:0; }
   #conn { font-size:12px; padding:2px 8px; border-radius:10px; background:#eee; color:var(--mute); }
   #conn.on { background:#e3f5ea; color:var(--ok); }
-  main { display:grid; grid-template-columns: minmax(360px, 1fr) 420px; gap:16px; padding:16px 20px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  main { flex:1; min-height:0; display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-rows:minmax(0,1fr); gap:12px; padding:12px 16px; }
+  .mapcard { height:100%; aspect-ratio:1/1; display:flex; flex-direction:column; min-height:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 14px; }
   .card h2 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; }
-  #map { width:100%; aspect-ratio:1/1; display:block; }
+  #map { flex:1; min-height:0; width:100%; display:block; }
   table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
+  th, td { text-align:left; padding:6px 6px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:top; }
   th { color:var(--mute); font-weight:600; }
   .badge { font-size:11px; padding:1px 7px; border-radius:9px; font-weight:600; white-space:nowrap; }
   .b-ok { background:#e3f5ea; color:var(--ok); } .b-bad { background:#fde8e8; color:var(--bad); }
   .b-warn { background:#fdf3dc; color:var(--warn); } .b-off { background:#edf2f7; color:var(--off); }
   .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
   .sub { color:var(--mute); font-size:12px; }
-  #chart { width:100%; height:180px; display:block; }
+  .chartcard { flex:1; min-height:200px; display:flex; flex-direction:column; }
+  #chart { flex:1; min-height:0; width:100%; display:block; }
   .full { grid-column: 1 / -1; }
-  .side { display:flex; flex-direction:column; gap:16px; }
+  .side { display:flex; flex-direction:column; gap:12px; min-height:0; min-width:0; }
   .legend { font-size:12px; color:var(--mute); }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px), (max-height: 600px) {
+    body { height:auto; overflow:auto; }
+    main { grid-template-columns:1fr; grid-template-rows:auto; }
+    .mapcard { height:auto; width:100%; }
+    #map { aspect-ratio:1/1; flex:none; }
+    .chartcard { flex:none; }
+    #chart { flex:none; height:220px; }
+  }
 </style>
 </head>
 <body>
@@ -39,7 +49,7 @@
   <span class="legend" id="clock"></span>
 </header>
 <main>
-  <section class="card">
+  <section class="card mapcard">
     <h2>위치 지도 (단위 m, 원점 A0) · 흐린 점 = 마지막 위치(stale)</h2>
     <canvas id="map"></canvas>
   </section>
@@ -59,11 +69,11 @@
       </table>
       <div class="legend" style="margin-top:6px">2초 이상 수신이 없으면 STALE · OFFLINE</div>
     </section>
+    <section class="card chartcard">
+      <h2>최근 5분 X · Y <span class="legend" id="chartLegend"></span></h2>
+      <canvas id="chart"></canvas>
+    </section>
   </div>
-  <section class="card full">
-    <h2>최근 5분 X · Y <span class="legend" id="chartLegend"></span></h2>
-    <canvas id="chart"></canvas>
-  </section>
 </main>
 <script>
 const STALE_MS = 2000, TRAIL_MS = 30000, CHART_MS = 5 * 60000;
