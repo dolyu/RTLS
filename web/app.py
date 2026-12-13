@@ -6,6 +6,7 @@ REST: /api/anchors, /api/status, /api/history?tag=R0&from=<ms>&to=<ms>
 Run: uvicorn app:app --host 0.0.0.0 --port 8000 (see rtls-web.service)
 """
 import asyncio
+import collections
 import json
 import os
 import sqlite3
@@ -25,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="CROIS RTLS")
 state = {"robots": {}, "anchor_rx": {}, "gateways": {}}
+last_push, last_sig, pos_times = {}, {}, {}
 clients = set()
 loop = None
 
@@ -58,6 +60,13 @@ def on_mqtt(topic, payload):
     t = now_ms()
     parts = topic.split("/")
     if topic.startswith("rtls/v1/robot/") and parts[-1] == "state":
+        # position rate computed here (browser pushes are throttled, so it cannot count itself)
+        q = pos_times.setdefault(msg["tag_id"], collections.deque())
+        if msg.get("pos_valid") and msg.get("pos_ts_ms") and (not q or q[-1] != msg["pos_ts_ms"]):
+            q.append(msg["pos_ts_ms"])
+        while q and q[0] < t - 5000:
+            q.popleft()
+        msg["pos_hz"] = round(len(q) / 5, 1)
         state["robots"][msg["tag_id"]] = msg
         out = {"type": "state", "data": msg}
     elif topic.startswith("rtls/v1/anchor/") and parts[-1] in ("range", "alive"):
@@ -73,6 +82,18 @@ def on_mqtt(topic, payload):
         out = {"type": "gateway", "data": msg}
     else:
         return
+    # throttle pushes to browsers (robot 10/s, anchor 4/s, gateway always); state above is always current
+    d = out["data"]
+    key = (out["type"], d.get("tag_id") or d.get("anchor_id") or d.get("pi"))
+    if out["type"] == "state":
+        sig = (d.get("pos_valid"), d.get("alive_state"), (d.get("quality") or {}).get("grade"))
+        if sig != last_sig.get(key):
+            last_sig[key] = sig
+            last_push[key] = 0
+    gap = {"state": 100, "anchor": 250}.get(out["type"], 0)
+    if t - last_push.get(key, 0) < gap:
+        return
+    last_push[key] = t
     if loop:
         asyncio.run_coroutine_threadsafe(broadcast(out), loop)
 
