@@ -11,7 +11,7 @@
 | Gate 2 | Alive (Heartbeat) 전달 | **Blocked** (전송 경로는 확인) | 태그 v2 업로드 후 `AT+DATA` → 4개 앵커 모두 `AT+RDATA=Tag,0,<local_time>,12,0\|3C82\|00580` 수신, `anchor/<A>/alive` 발행, 엔진 dedup(앵커 4개 × 5 Hz → 상태 5 Hz) 확인. Heartbeat 입력 미연결이라 NOT_ALIVE로 정상 표시. 신호 발생기 연결 시험(T05/T06)은 담당자 요청으로 보류 |
 | Gate 3 | 분산 Pi 4대 MQTT 통합 | **Pass** | 4대 collector가 `rtls/v1/anchor/A0~A3/*`, `gateway/pi01~04/status` 발행 확인, T07 결과 |
 | Gate 4 | 토픽 규격 / 파싱 오류 처리 | **Pass** | `gateway/uwb_parser.py`, `tests/test_pipeline.py` (11 passed), mosquitto_sub 확인. 잘못된 mask·0 거리·파싱 실패를 경고 + 카운터(`counters_total`)로 집계 |
-| Gate 5 | 품질 저하 시 오판 방지 | **Pass** (부분) / 다중 로봇 Blocked | `tests/results/gate5_anchor_block_20261214.txt`, `gate5_two_anchors_blocked_api_status.json`. 앵커 1개 차단 → degraded, 2개 차단 → invalid + stale, 잘못된 위치를 유효로 발행하지 않음. 이동 태그·4대 동시는 태그 1대뿐이라 미실시 |
+| Gate 5 | 품질 저하 시 오판 방지 | **Pass** (정지 태그) / 이동 중 **Blocked** | 1대: `tests/results/gate5_anchor_block_20261214.txt`, `gate5_two_anchors_blocked_api_status.json` — 앵커 1개 차단 → degraded, 2개 차단 → invalid + stale, 잘못된 위치를 유효로 발행하지 않음. 4대: `gate5_4tags_anchor_block_20261214.txt` — 앵커 1개 차단 시 4대 모두 degraded(3앵커), 로봇별 독립 판정. 2앵커 차단 무효 판정은 4대 조건에서 1행만 관찰(차단 명령 지연, 파일에 기록). 이동 태그 시험 미실시 |
 
 ## 시험별 결과
 
@@ -39,11 +39,26 @@
 ### T03 이동 추적 — **Blocked**
 이동 경로 참값(줄자/레일) 시험 미실시. 담당자가 태그를 들고 이동하는 시험 필요.
 
-### T04 갱신율 / 다중 태그 — 갱신율 재측정 중, 다중 태그 **Blocked**
+### T04 갱신율 / 다중 태그 — **Pass**
 - CAP 64,10,1에서는 태그당 1.56 Hz로 목표(≥ 5 Hz) 미달 (`tests/results/t09_run1_aborted_20261214.json`).
-- 2026-12-14 08:30 KST 태그 v2(pi01 USB에서 esptool로 업로드)와 앵커 4대를 `CAP 4,10,1`로 변경 (`docs/evidence/anchor_cap_change_20261214.txt`). 변경 직후 10 s 동안 4앵커 유효 위치 273개 = **약 27 Hz**.
-- 10분 측정 결과: `tests/results/t04_rate_R0_10min_20261214.json` (자동 기록).
-- R1~R3 태그 없음(담당자 요청으로 연기) → 4대 동시 조건은 Blocked.
+- 2026-12-14 08:30 KST 태그 v2(각 Pi USB에서 esptool로 업로드)와 앵커 4대를 `CAP 4,10,1`로 변경 (`docs/evidence/anchor_cap_change_20261214.txt`).
+- R0 단독 10분: 25.0 Hz, 5 Hz 슬롯 유효율 100 % (`tests/results/t04_rate_R0_10min_20261214.json`).
+- **R0~R3 4대 동시 10분 (08:53:35~09:03:35)**: 24.96~25.00 Hz, 5 Hz 슬롯 유효율 4대 모두 100 %, 계산 대비 유효 99.93~100 % (`tests/results/t04_rate_4tags_10min_20261214.json`).
+- 발견·수정: 4대 동시(엔진 입력 약 960 msg/s)에서 pi01 엔진 CPU 100 % → 위치 계산 정지(too_old 7156/분). numpy 소형 배열 Gauss-Newton(16 ms/회)을 순수 Python 2×2 정규방정식으로 교체, raw 저장을 각 collector로 이전, range 행은 보고 앵커 자기 거리만 저장 → 엔진 CPU 약 85 %로 따라잡음. T04 측정은 수정 후 구간.
+- 태그 4대 모두 Pi USB에 꽂혀 정지 상태(태그 위치 고정)에서 측정.
+
+### 단일 거리 튐 대책 (R3) — 적용
+- 증상: R3가 가끔 15~38 cm 튐. 원인: 4개 거리 중 1개만 순간적으로 틀림(예 A3 2.25→3.12 m, A1 2.11→1.22 m). 잔차 약 0.35 m로 기존 허용치 0.5 m를 통과.
+- 대책 (`config/engine.json`에서 켜고 끔): `range_gate`(직전 대비 0.15 m + 2 m/s × dt 초과 거리 버림), `outlier_leave_one_out`(잔차 > 0.3 m이면 앵커 1개씩 빼고 재계산, 잔차 절반 이하면 채택), `position_filter`(최근 5개 중앙값, 약 0.2 s, 지연 약 80 ms). 필터 전 위치는 `pos.x_raw_m / y_raw_m`에 저장.
+- 처음 leave-one-out 기준 0.2 m는 정상 데이터(잔차 중앙값 0.19~0.20 m)에서 R0·R1 앵커를 자주 버려서 0.3 m로 올림.
+
+| R3 | 표본 | 표준편차 x / y | 중앙값에서 15 cm 초과 | 최대 이탈 |
+|---|---|---|---|---|
+| 적용 전 (08:53~08:59, 원시) | 8111 | 2.0 / 2.7 cm | 15 (0.18 %) | 38 cm |
+| 적용 후 원시 (`x_raw_m`) | 14988 | 1.7 / 2.2 cm | 4 (0.03 %) | 17 cm |
+| 적용 후 필터 (`x_m`, 표시값) | 14988 | 0.9 / 1.2 cm | 0 | 5 cm |
+
+증거: `tests/results/r3_jump_before_20261214.txt`, `r3_jump_after_20261214.txt`. 주의: 적용 전 10분 구간 후반에 R3 위치가 (0.08, 0.59) → (−0.09, 0.85)로 바뀌어(태그가 옮겨짐) before 파일의 R3 전체 통계는 이동이 섞여 있다. 위 표의 '적용 전'은 이동 전 구간 값. 위치가 바뀌어 다중경로 조건도 달라졌으므로 원시값 개선 일부는 위치 영향일 수 있다.
 
 ### T05 / T06 Alive 판정·상태 차단 — **Blocked**
 담당자 요청으로 보류. 준비 완료 항목: 태그 v2 (IO7 Heartbeat, 2 s 타임아웃, 부팅 2 s 'U', 0.2 s마다 `AT+DATA` "alive|boot|seq", FLASH 버튼으로 상태 전송 차단), WROOM 신호 발생기, 엔진 판정(ALIVE / NOT_ALIVE / UNKNOWN / OFFLINE, boot_id+seq 중복 제거) 단위시험.
@@ -69,18 +84,22 @@
 - 모든 메시지 `rx_ts_ms`(UTC epoch ms), SQLite `range`/`pos`/`alive`/`state_event` 테이블 long format, ts 인덱스.
 - 같은 UWB 주기는 `range_seq`로 묶어서 계산(Pi 간 시각 차이에 의존하지 않음).
 
-### T09 연속 운영 (8 h) — **진행 중 (2차)**
-- 1차: 07:50:29 시작, 0.65 h 뒤 설정 변경(CAP)으로 중단. 유효 1.56 Hz, 5 Hz 기준 유효율 31.2 % (`tests/results/t09_run1_aborted_20261214.json`) — 설정 문제로 중단, 판정 대상 아님.
-- 2차: 2026-12-14 08:35:31 KST 시작 (`T09_RUN2_START_MS=1797204931369`, `tests/results/t09_run2_start.txt`), CAP 4,10,1, 태그는 pi01 USB 전원.
-- 종료(16:35 KST) 후 자동 기록: `tests/results/t09_run2_report_20261214.json`, `t09_run2_end_services.txt`.
+### T09 연속 운영 (8 h) — **진행 중 (3차, 4태그)**
+- 1차: 07:50:29 시작, 0.65 h 뒤 CAP 변경으로 중단. 1.56 Hz (`tests/results/t09_run1_aborted_20261214.json`) — 설정 변경으로 중단, 판정 대상 아님.
+- 2차: 08:35:31 시작(R0, 25 Hz), 08:47 R1~R3 추가로 중단.
+- **3차: 2026-12-14 09:20:03 KST 시작** (`T09_RUN3_START_MS=1797207602886`, `tests/results/t09_run3_start.txt`), R0~R3 25 Hz, 엔진 필터 적용.
+- 종료(17:20 KST) 후 자동 기록: `tests/results/t09_run3_report_20261214.json`, `t09_run3_end_services.txt` (`tests/t09_all.sh`).
+- 디스크: pi01 여유 23 GB, 8 h 예상 사용 약 6 GB (jsonl + sqlite). 운영 시 보존 기간/로테이션 필요.
 
 ## 남은 이슈 / 개선안
 
-1. ~~갱신율 1.5 Hz~~ → CAP 4,10,1 적용 완료(약 27 Hz). 태그 4대가 되면 태그당 25 Hz 한계, 4대 동시 재측정 필요.
+1. ~~갱신율 1.5 Hz~~ → CAP 4,10,1 적용, 4대 동시 25 Hz 확인. 태그를 더 늘리면 태그 수 × 10 ms 주기로 줄어든다(8대 12.5 Hz).
 2. **거리 편향 +0.6 m** → 앵커/태그 안테나 지연(AT+SETANT) 보정, 방향 의존성 확인. 현재는 엔진 공통 보정.
 3. **Alive 실기 검증** → RDATA 형식 확인·파서 동작 확인 완료. 남은 것은 Heartbeat 신호 발생기 연결 T05/T06. 실제 제어기 연결은 절연 DI(24 V → 3.3 V) 필수.
 4. **네트워크** → 작업지시서는 유선 LAN. 현재 Wi-Fi + DHCP. 운영 전 유선 + 고정 IP/DHCP 예약.
 5. **Broker 단일 장애점** (pi01) → 재시작 시 3 s 단절. 운영 시 이중화 또는 영속 세션/QoS1 큐 검토.
 6. **MQTT 평문** (격리 LAN 전제) → 외부 연결 시 TLS.
-7. **R1~R3 태그** 추가 후 T04, Gate 5 다중 로봇 시험.
+7. ~~R1~R3 태그~~ 완료. 남은 것: 이동 중 시험(T03, Gate 5 이동), 태그를 실제 로봇 높이·위치에 두고 재측정.
+8. **AT 명령 신뢰성**: 앵커가 25 Hz × 4태그로 출력 중일 때 AT 조회/설정 응답이 가끔 유실됨(Gate 5 중 SETPAN 미적용). 설정 도구는 응답 확인 + 재시도 필요.
+9. **엔진 CPU 약 85 %** (pi01, 4태그 × 25 Hz): 태그 증가 시 여유 없음. 메시지 수 줄이기(앵커 1개만 range 발행 또는 collector에서 묶음 발행), 엔진 다중 프로세스 검토.
 8. 시험 공간이 1.5 m로 작음 → 실제 작업 공간 크기에서 T02/T03 재측정.

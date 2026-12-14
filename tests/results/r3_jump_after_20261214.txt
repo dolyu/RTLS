@@ -1,0 +1,22 @@
+AFTER window 1797206711882-1797207311882 (range gate + leave-one-out>0.3 m + median5)
+-- raw (x_raw_m)
+R0 n=14890 med=(1.330,0.288) sd=(0.013,0.018) dev>0.15m=1 (0.01%) max_dev=0.19 step>0.3m=0 res_med=0.192
+R1 n=14989 med=(0.193,0.241) sd=(0.017,0.019) dev>0.15m=0 (0.00%) max_dev=0.10 step>0.3m=0 res_med=0.202
+R2 n=14749 med=(0.081,0.417) sd=(0.018,0.022) dev>0.15m=8 (0.05%) max_dev=0.24 step>0.3m=0 res_med=0.168
+R3 n=14988 med=(-0.093,0.848) sd=(0.017,0.022) dev>0.15m=4 (0.03%) max_dev=0.17 step>0.3m=0 res_med=0.141
+-- filtered (x_m)
+R0 n=14890 med=(1.330,0.288) sd=(0.007,0.010) dev>0.15m=0 (0.00%) max_dev=0.05 step>0.3m=0 res_med=0.192
+R1 n=14989 med=(0.193,0.241) sd=(0.009,0.010) dev>0.15m=0 (0.00%) max_dev=0.05 step>0.3m=0 res_med=0.202
+R2 n=14749 med=(0.081,0.417) sd=(0.010,0.012) dev>0.15m=0 (0.00%) max_dev=0.05 step>0.3m=0 res_med=0.168
+R3 n=14988 med=(-0.093,0.848) sd=(0.009,0.012) dev>0.15m=0 (0.00%) max_dev=0.05 step>0.3m=0 res_med=0.141
+-- engine counters
+{'range_msgs': 23989, 'late_dup': 1, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 1568, 'alive_dup': 1176, 'alive_old': 0, 'pos': 5991, 'pos_valid': 5991, 'gate_reject': 1, 'loo_drop': 0}
+{'range_msgs': 23632, 'late_dup': 0, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 2277, 'alive_dup': 1707, 'alive_old': 0, 'pos': 5906, 'pos_valid': 5905, 'gate_reject': 2, 'loo_drop': 0}
+{'range_msgs': 23990, 'late_dup': 11, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 3076, 'alive_dup': 2307, 'alive_old': 0, 'pos': 6001, 'pos_valid': 6001, 'gate_reject': 0, 'loo_drop': 0}
+{'range_msgs': 24005, 'late_dup': 36, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 3044, 'alive_dup': 2283, 'alive_old': 0, 'pos': 6001, 'pos_valid': 6001, 'gate_reject': 1, 'loo_drop': 0}
+{'range_msgs': 24004, 'late_dup': 7, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 3228, 'alive_dup': 2421, 'alive_old': 0, 'pos': 6000, 'pos_valid': 6000, 'gate_reject': 1, 'loo_drop': 0}
+{'range_msgs': 23998, 'late_dup': 8, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 3600, 'alive_dup': 2700, 'alive_old': 0, 'pos': 6001, 'pos_valid': 6001, 'gate_reject': 5, 'loo_drop': 0}
+{'range_msgs': 24008, 'late_dup': 11, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 3601, 'alive_dup': 2700, 'alive_old': 0, 'pos': 6000, 'pos_valid': 6000, 'gate_reject': 2, 'loo_drop': 0}
+{'range_msgs': 24007, 'late_dup': 10, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 3603, 'alive_dup': 2702, 'alive_old': 0, 'pos': 6002, 'pos_valid': 6002, 'gate_reject': 3, 'loo_drop': 0}
+{'range_msgs': 23887, 'late_dup': 6, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 3650, 'alive_dup': 2738, 'alive_old': 0, 'pos': 5970, 'pos_valid': 5970, 'gate_reject': 2, 'loo_drop': 0}
+{'range_msgs': 23168, 'late_dup': 9, 'too_old': 0, 'out_of_range': 0, 'alive_msgs': 4126, 'alive_dup': 3095, 'alive_old': 0, 'pos': 5794, 'pos_valid': 5794, 'gate_reject': 2, 'loo_drop': 0}

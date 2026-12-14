@@ -1,0 +1,48 @@
+Gate 5 with 4 tags R0-R3 (2026-12-14), method: anchor PAN 0000 -> 4321 (stops ranging), then restored
+Step1 block A3 at 1797207360246
+PanID:0000
+  A3 blocked: tag|n_anchors|valid|rows R0|3|1|49
+  A3 blocked: tag|n_anchors|valid|rows R0|4|1|448
+  A3 blocked: tag|n_anchors|valid|rows R1|3|1|49
+  A3 blocked: tag|n_anchors|valid|rows R1|4|1|447
+  A3 blocked: tag|n_anchors|valid|rows R2|3|1|50
+  A3 blocked: tag|n_anchors|valid|rows R2|4|1|446
+  A3 blocked: tag|n_anchors|valid|rows R3|3|1|49
+  A3 blocked: tag|n_anchors|valid|rows R3|4|1|447
+  state R1 True {'grade': 'degraded', 'n_anchors': 4, 'residual_m': 0.213, 'reason': None}
+  state R2 True {'grade': 'good', 'n_anchors': 4, 'residual_m': 0.18, 'reason': None}
+  state R3 True {'grade': 'good', 'n_anchors': 4, 'residual_m': 0.126, 'reason': None}
+  state R0 True {'grade': 'degraded', 'n_anchors': 4, 'residual_m': 0.202, 'reason': None}
+Step2 block A2 as well at 1797207385480
+PanID:4321
+  A2+A3 blocked: tag|n_anchors|valid|rows R0|3|1|468
+  A2+A3 blocked: tag|n_anchors|valid|rows R0|4|1|40
+  A2+A3 blocked: tag|n_anchors|valid|rows R1|3|1|468
+  A2+A3 blocked: tag|n_anchors|valid|rows R1|4|1|40
+  A2+A3 blocked: tag|n_anchors|valid|rows R2|2|0|1
+  A2+A3 blocked: tag|n_anchors|valid|rows R2|3|1|468
+  A2+A3 blocked: tag|n_anchors|valid|rows R2|4|1|40
+  A2+A3 blocked: tag|n_anchors|valid|rows R3|3|1|470
+  A2+A3 blocked: tag|n_anchors|valid|rows R3|4|1|39
+  state R3 True False {'grade': 'degraded', 'n_anchors': 3, 'residual_m': 0.015, 'reason': None}
+  state R0 True False {'grade': 'degraded', 'n_anchors': 3, 'residual_m': 0.199, 'reason': None}
+  state R1 True False {'grade': 'degraded', 'n_anchors': 3, 'residual_m': 0.197, 'reason': None}
+  state R2 True False {'grade': 'degraded', 'n_anchors': 3, 'residual_m': 0.036, 'reason': None}
+Restore
+PanID:4321
+>> AT+GETPAN?  AT+GETPAN=4321 >> AT+GETCAP?  AT+GETCAP=4,10,1 
+PanID:0000
+>> AT+GETPAN?  AT+GETPAN=0000 >> AT+GETCAP?  AT+GETCAP=4,10,1 
+  restored: R0|3|1|106
+  restored: R1|3|1|106
+  restored: R2|3|1|106
+  restored: R3|3|1|105
+
+NOTE (written after the run): the AT command helper drops the first command now and then while the anchor streams 4 x 25 Hz RANGE lines.
+ - Step 1: A3 SETPAN did not take at first (banner PanID:0000); A3 actually left the network only later, so "Step1" rows are mostly 4-anchor.
+ - Step 2: one anchor (A2 or A3) blocked -> all 4 robots pos_valid=true, grade "degraded", n_anchors=3 (state lines above).
+ - Restore: A2 stayed on PAN 4321 after the first restore; fixed at ~09:19 with AT?, SETPAN=0000, SAVE, RESTART (banner PanID:0000),
+   4-anchor solutions resumed for all tags.
+ - The two-anchors-blocked case (invalid, no wrong valid position) was verified with 1 tag earlier (gate5_anchor_block_20261214.txt);
+   with 4 tags the 2-anchor case was only seen for 1 row (R2 2|0|1 = invalid) because the second block did not take in time.
+Result with 4 tags: degraded indication on 3 anchors works for every robot; per-robot independence OK. 2-anchor invalid case: 1-tag evidence only.

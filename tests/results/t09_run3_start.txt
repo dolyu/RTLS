@@ -1,1 +1,8 @@
-T09_RUN3_START_MS=1797206014874 (2026-12-14 08:53:35 KST) 4 tags R0-R3 CAP 4,10,1, engine solver optimized
+T09_RUN3_START_MS=1797207602886 (2026-12-14 09:20:03 KST) 4 tags R0-R3 at 25 Hz, CAP 4,10,1, engine with range gate/leave-one-out(0.3)/median5
+rtls-pi01 rtls-collector NRestarts=0 since=Mon 2026-12-14 09:18:00 KST
+rtls-pi01 rtls-engine NRestarts=0 since=Mon 2026-12-14 09:05:11 KST
+rtls-pi01 rtls-web NRestarts=0 since=Mon 2026-12-14 09:05:10 KST
+rtls-pi01 mosquitto NRestarts=0 since=Sun 2026-12-13 22:27:17 KST
+rtls-pi02 rtls-collector NRestarts=0 since=Mon 2026-12-14 09:18:15 KST
+rtls-pi03 rtls-collector NRestarts=0 since=Mon 2026-12-14 09:19:47 KST
+rtls-pi04 rtls-collector NRestarts=0 since=Mon 2026-12-14 09:17:15 KST
