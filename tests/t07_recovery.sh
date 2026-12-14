@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 mkdir -p results
 OUT=results/t07_recovery_$(date +%Y%m%d_%H%M%S).csv
 SSH="ssh -F /dev/null -o ConnectTimeout=5"
-PI01=crois@192.168.45.121; PI02=crois@192.168.45.188; PI03=crois@192.168.45.100; PI04=crois@192.168.45.137
+PI01=crois@192.168.50.3; PI02=crois@192.168.50.4; PI03=crois@192.168.50.5; PI04=crois@192.168.50.6
 PROBE='set -a; . <(sudo cat /etc/rtls/rtls.env); set +a; ~/rtls-venv/bin/python ~/rtls/probe.py'
 echo "scenario,measured,elapsed_ms,result" > "$OUT"
 

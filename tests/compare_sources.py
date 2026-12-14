@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "gateway"))
 from uwb_parser import parse_line  # noqa: E402
 
-PIS = {"A0": "192.168.45.121", "A1": "192.168.45.188", "A2": "192.168.45.100", "A3": "192.168.45.137"}
+PIS = {"A0": "192.168.50.3", "A1": "192.168.50.4", "A2": "192.168.50.5", "A3": "192.168.50.6"}
 MATCH_MS = 1500
 SSH = ["ssh", "-F", "/dev/null", "-o", "ConnectTimeout=5"]
 

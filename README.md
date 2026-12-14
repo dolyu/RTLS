@@ -60,7 +60,7 @@ sudo apt install -y mosquitto
 ```
 ANCHOR_ID=A0            # pi01 A0, pi02 A1, pi03 A2, pi04 A3
 PI_NAME=pi01
-MQTT_HOST=192.168.45.121
+MQTT_HOST=192.168.50.3
 MQTT_PORT=1883
 MQTT_USER=rtls
 MQTT_PASS=<실제 비밀번호>
@@ -79,9 +79,9 @@ SSH 키 로그인, 비밀번호 없는 sudo 필요. (이 PC는 `~/.ssh/config` �
 ```bash
 systemctl status rtls-collector            # 각 Pi
 systemctl status rtls-engine rtls-web      # pi01
-mosquitto_sub -h 192.168.45.121 -u rtls -P '<비밀번호>' -t 'rtls/v1/#' -v
+mosquitto_sub -h 192.168.50.3 -u rtls -P '<비밀번호>' -t 'rtls/v1/#' -v
 ```
-대시보드: http://192.168.45.121:8000 , 이력 API `/api/history?tag=R0&minutes=5`, 현재 상태 `/api/status`.
+대시보드: http://192.168.50.3:8000 , 이력 API `/api/history?tag=R0&minutes=5`, 현재 상태 `/api/status`.
 
 ### 4. 펌웨어
 arduino-cli 1.6.0, esp32:esp32 core, 라이브러리 Adafruit SSD1306 / GFX.
@@ -101,7 +101,7 @@ arduino-cli compile -b esp32:esp32:esp32 --output-dir build/hb_generator firmwar
 ```bash
 python -m pytest -q tests                 # PC, paho 없이 스텁으로 실행
 bash tests/t07_recovery.sh                # 장애 복구 (Pi 서비스 재시작, USB authorized, Wi-Fi 차단)
-ssh crois@192.168.45.121 'python3 ~/rtls/t09_report.py --start-ms <ms>'
+ssh crois@192.168.50.3 'python3 ~/rtls/t09_report.py --start-ms <ms>'
 ```
 
 ## 보안

@@ -32,6 +32,7 @@ else
   systemctl enable --now rtls-find-broker.timer
 fi
 systemctl restart chrony rtls-collector
+[ "$HOST" = rtls-pi01 ] && systemctl restart rtls-engine rtls-web  # (added after the 2026-12-14 switch: engine/web kept the old broker IP for 12 min)
 sleep 20
 echo "collector: $(systemctl is-active rtls-collector); mqtt conns: $(ss -tn state established '( dport = :1883 or sport = :1883 )' | tail -n +2 | wc -l)"
 echo "== done $(date '+%F %T')"

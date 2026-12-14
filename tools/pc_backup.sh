@@ -11,7 +11,7 @@ set -u
 BASE=${RTLS_BACKUP_DIR:-/d/project/crois/RTLS/data}
 LOG=$BASE/backup.log
 SSH="ssh -n -F /dev/null -o ConnectTimeout=10 -o BatchMode=yes"
-declare -A PI=([pi01]=192.168.45.121 [pi02]=192.168.45.188 [pi03]=192.168.45.100 [pi04]=192.168.45.137)
+declare -A PI=([pi01]=192.168.50.3 [pi02]=192.168.50.4 [pi03]=192.168.50.5 [pi04]=192.168.50.6)
 mkdir -p "$BASE"
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 today=$(date -u +%Y%m%d)

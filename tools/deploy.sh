@@ -4,8 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 WHAT=${1:-all}
-PI01=192.168.45.121
-PIS="192.168.45.121 192.168.45.188 192.168.45.100 192.168.45.137"
+PI01=192.168.50.3
+PIS="192.168.50.3 192.168.50.4 192.168.50.5 192.168.50.6"
 SSH="ssh -F /dev/null -o ConnectTimeout=5"; SCP="scp -F /dev/null -q"
 if [[ $WHAT == all || $WHAT == gateway ]]; then
   for ip in $PIS; do
