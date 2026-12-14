@@ -129,6 +129,7 @@
     - 첫 실행: 12/13 → pi01 11 MB, pi02~04 각 약 650 KB, 검증 OK, 4대 표시 기록. 12/14는 내일 09:50에 받는다.
     - 되돌리기: Pi `sudo systemctl disable --now rtls-retention.timer`, PC `Unregister-ScheduledTask -TaskName 'RTLS PC backup'`.
     - 개선 여지: 엔진 JSONL의 range(하루 약 3.8 GB)는 각 Pi 원본·DB와 중복 → 끄면 pi01도 14일 보관 가능 (T09 끝난 뒤 검토).
+13. **앵커 USB 시리얼 사용률 86 %** (2026-12-14 15:53 측정, A1): 4태그 × 25 Hz에서 초당 120줄(RANGE 약 100 + RDATA 약 20), 약 99,000 bit/s / 115,200 baud. 출처별 줄 누락 0.02~0.18 %(비교 도구)의 유력 원인. 내용 깨짐은 없음(4개 출처 거리값 100 % 일치) → Pi는 받은 글자를 바꾸지 않는다. 태그 수·갱신율을 늘리면 한계 초과. 대책 후보: 앵커 baud 상향(AT 지원 여부 확인 필요, RESTORE 금지 조건 안에서), 태그 수 × Hz 상한 정의, 엔진 이중 경로(A0·A1) 유지.
 
 ## 출처(앵커 4개) 비교 — `tests/compare_sources.py`
 각 Pi 원본 저장(`/var/lib/rtls/raw/<A>_<UTC날짜>.jsonl`)을 기간별로 모아 같은 UWB 주기(tag, seq)를 맞춰 비교한다. 결과 `tests/results/compare_sources_*.md/.csv`.
