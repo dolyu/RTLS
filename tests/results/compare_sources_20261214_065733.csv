@@ -1,0 +1,5 @@
+source,pi,lines,range_lines,rdata_lines,other_lines,parse_problems,cycle_coverage_pct,cycles_missed,duplicate_lines,content_agree_pct,delay_vs_first_mean_ms,delay_vs_first_p95_ms,delay_vs_first_max_ms,rdata_coverage_pct,chrony_offset_ms
+A0,192.168.45.121,417784,356078,61706,0,3069,99.88,430,0,100.0,13.2,40,62,99.99,-0.09
+A1,192.168.45.188,418073,356386,61687,0,3069,99.97,122,0,100.0,12.9,41,61,99.96,-0.005
+A2,192.168.45.100,418030,356334,61696,0,3069,99.95,174,0,100.0,13.0,41,64,99.97,-0.004
+A3,192.168.45.137,418163,356456,61707,0,3069,99.99,52,0,100.0,15.1,38,58,99.99,-0.06

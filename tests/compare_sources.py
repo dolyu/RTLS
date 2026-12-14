@@ -143,6 +143,12 @@ def main():
             elif len(mismatch_examples) < 5:
                 mismatch_examples.append({"src": s, "ts": ts, "got": dict(rg), "majority": dict(maj)})
             delay[s].append(ts - first)
+    # what the engine would get when reading only some sources (union of their cycles)
+    combos = [("A0",), ("A0", "A1"), ("A0", "A1", "A2"), ("A0", "A1", "A2", "A3")]
+    combo_cov = {}
+    for cb in combos:
+        n = sum(1 for c in cycles if any(r[1] in cb for r in c))
+        combo_cov["+".join(cb)] = (n, pct(n, n_cyc))
     # RDATA coverage
     n_rd = len(rdata)
     rcov = collections.Counter(s for recs in rdata.values() for s in {r[1] for r in recs})
@@ -175,7 +181,8 @@ def main():
           f"{time.strftime('%H:%M:%S', time.localtime(end / 1000))} (로컬)",
           "", f"- 구간 {round((end - start) / 60000, 1)} 분, UWB 주기(어느 출처든 1번 이상 받은 tag·seq) {n_cyc}개, "
           f"상태(RDATA) 패킷 {n_rd}개",
-          f"- 주기당 받은 출처 수 분포: {dict(sorted(n_by_sources.items()))}", "",
+          f"- 주기당 받은 출처 수 분포: {dict(sorted(n_by_sources.items()))}",
+          "- 엔진이 읽는 출처 조합별 주기 수신(합집합): " + ", ".join(f"{k} {v[1]} % (누락 {n_cyc - v[0]})" for k, v in combo_cov.items()), "",
           "| 출처 | 줄 수 | RANGE | RDATA | 파싱 문제 | 주기 수신율 | 누락 주기 | 내용 일치(다수결) | 지연 평균 / P95 / 최대 (ms) | RDATA 수신율 | chrony (ms) |",
           "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
