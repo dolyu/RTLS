@@ -1,0 +1,6 @@
+[Unit]
+Description=Find pi01 (MQTT broker) address by MAC
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rtls-find-broker.sh
