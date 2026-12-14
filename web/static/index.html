@@ -55,6 +55,7 @@
     .chartcard { flex:none; }
     #chart { flex:none; height:220px; }
   }
+.chip .src{font-size:11px;opacity:.75;margin-top:2px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -278,7 +279,8 @@ function drawPanel() {
     return `<div class="chip"><b>${k}</b>${pi}<div class="badges">
       ${badge(gw ? (gwOk ? ["b-ok", "망 ON"] : ["b-bad", "망 OFF"]) : ["b-off", "망 ?"])}
       ${gw ? badge(gw.serial_ok ? ["b-ok", "USB"] : ["b-bad", "USB 끊김"]) : ""}
-      ${age == null ? badge(["b-bad", "수신 없음"]) : badge(age < STALE_MS ? ["b-ok", "수신 정상"] : ["b-bad", "STALE " + fmtAge(age)])}</div></div>`;
+      ${age == null ? badge(["b-bad", "수신 없음"]) : badge(age < STALE_MS ? ["b-ok", "수신 정상"] : ["b-bad", "STALE " + fmtAge(age)])}</div>
+      <div class="src" title="출처 비교: 이 앵커 USB에서 받은 거리 줄/초(10초 평균), 가장 많이 받은 앵커 대비 누락률">${rx.range_hz == null ? "–" : rx.range_hz.toFixed(1) + " 줄/s"} · 누락 ${rx.miss_vs_best_pct == null ? "–" : rx.miss_vs_best_pct.toFixed(1) + "%"}</div></div>`;
   }).join(""));
   document.getElementById("clock").textContent = new Date(now).toLocaleTimeString("ko-KR");
 }

@@ -60,6 +60,7 @@ def on_mqtt(topic, payload):
         # 100 lines/s per anchor at 4 tags x 25 Hz: no JSON parsing, the arrival time is all the UI needs
         rx = state["anchor_rx"].setdefault(parts[3], {})
         rx["last_range_ms"] = t
+        rng_count[parts[3]] = rng_count.get(parts[3], 0) + 1
         return
     try:
         msg = json.loads(payload)
@@ -83,12 +84,42 @@ def on_mqtt(topic, payload):
         state["gateways"][msg.get("pi", parts[3])] = msg
 
 
+rng_count = {}  # range messages per anchor since the last rate update (source comparison on the dashboard)
+rng_win = collections.deque()  # (t_ms, {anchor: count}) for the last RATE_WIN_MS
+RATE_WIN_MS = 10000
+
+
+def update_rates():
+    """Per-anchor range lines/s over 10 s and the gap to the best anchor (= cycles this source missed)."""
+    global rng_count
+    t = now_ms()
+    rng_win.append((t, rng_count))
+    rng_count = {}
+    while rng_win and rng_win[0][0] < t - RATE_WIN_MS:
+        rng_win.popleft()
+    if len(rng_win) < 2:
+        return
+    span = (rng_win[-1][0] - rng_win[0][0]) / 1000 or 1
+    tot = collections.Counter()
+    for _, c in list(rng_win)[1:]:
+        tot.update(c)
+    best = max(tot.values(), default=0)
+    for a, n in tot.items():
+        rx = state["anchor_rx"].setdefault(a, {})
+        rx["range_hz"] = round(n / span, 1)
+        rx["miss_vs_best_pct"] = round(100 * (best - n) / best, 2) if best else None
+
+
 TICK_S = 0.2  # 5 Hz to browsers: one message with every robot, anchor and gateway
 
 
 async def ticker():
+    n = 0
     while True:
         await asyncio.sleep(TICK_S)
+        n += 1
+        if n % 5 == 0:  # once a second
+            update_rates()
         if clients:
             try:  # MQTT thread may add a key while we serialise; skip that tick
                 await broadcast({"type": "tick", "data": {"server_ts_ms": now_ms(), **state}})
