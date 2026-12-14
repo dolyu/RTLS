@@ -121,7 +121,14 @@
     - 대가: (1) 읽기 통로 예비가 줄어든다(읽는 앵커 2개가 모두 죽으면 위치 불가), (2) 전원만 받는 앵커는 원격 AT 설정·조회 불가(CAP/PAN 변경 시 현장 USB 연결 필요), (3) 전원만 받는 앵커의 상태 감시 불가 → 다른 감시 수단 필요(예: 거리 mask에서 해당 앵커 응답 여부로 간접 판정), (4) 작업지시서 Gate 3(앵커마다 분산 Pi) 구조와 다름.
     - 확인 필요한 전제: (a) 데이터 수신 앵커 2곳 이상 이중화, (b) MaUWB Direct가 전원 재투입 시 자동으로 켜지는지(현재 버튼을 길게 눌러야 켜진다는 보고 있음) — 정전 후 무인 복구 조건, (c) Alive용 AT+RDATA 줄도 모든 앵커 USB에 똑같이 나오는지(오늘 4개 앵커 모두에서 RDATA 수신은 확인, 내용 동일성은 미검증), (d) 원격 AT 설정·감시 불가에 대한 대체 감시 방안.
     - 권장: PoC는 현재 구성(4앵커 모두 Pi) 유지. 운영 설계 때 앵커 수·장애 허용 수준을 정한 뒤 "읽는 앵커 ≥ 앵커 수 − 최소 앵커 수 + 1" 조건으로 Pi 대수 결정. 간접 감시는 엔진에 바로 추가 가능(각 앵커의 range 값 0/누락 비율).
-12. **데이터 보존 정책 없음** (2026-12-14 15:38 확인): pi01 하루 약 9~10 GB(JSONL range 약 3.8 GB, pos 약 2 GB, alive 약 1 GB, SQLite 약 2.5 GB), pi02~04 원본 하루 약 1.5 GB. 여유 pi01 21 GB → **약 2일**, pi02~04 23 GB → 약 15일. 준비: `tools/retention/`(지난 날 JSONL gzip, 14일 뒤 삭제, SQLite 7일 보존, 매일 03:30 timer — **미설치**), `tools/export_day.sh`(하루치 pos/range/alive/state_event를 PC로 CSV.gz, 12/13 시험 OK). 엔진 JSONL range는 각 Pi 원본과 중복이라 끄는 것도 검토.
+12. **데이터 보존 정책 — 적용 (2026-12-14 15:49, 담당자 결정 "PC 백업 후 14일 지나면 삭제")**
+    - 증가량(4태그 25 Hz): pi01 하루 약 8.7 GB(엔진 JSONL 약 7.2 GB + A0 원본 1.5 GB) + SQLite 약 3 GB, pi02~04 원본 약 1.5 GB. gzip 압축 시 약 1/15(12/13 실측: range 104 MB → 6.2 MB).
+    - Pi(4대): `rtls-retention.timer` 매일 09:20 KST(UTC 날짜가 바뀐 직후) → 지난 UTC 날짜 JSONL gzip. **PC 백업 표시(`/var/lib/rtls/.exported/<날짜>`)가 있는 날만** 보존 기간이 지나면 삭제, 없으면 지우지 않고 경고 로그. 디스크 85 % 넘으면 경고.
+    - 보존 기간: pi02~04 14일. **pi01은 7일**(`/etc/rtls/retention.env`) + SQLite 1일 — 14일이면 pi01 디스크(29 GB 중 여유 21 GB)에 안 들어가서 줄였다. 데이터는 PC에 모두 남는다. 예상 최대 사용: pi01 약 23 GB/29 GB(약 80 %), pi02~04 약 8 GB/29 GB.
+    - PC: Windows 작업 스케줄러 "RTLS PC backup" 매일 09:50(PC가 꺼져 있었으면 켜진 뒤 실행, 밀린 날짜 모두 처리) → `tools/pc_backup.sh`가 Pi 4대의 지난 날짜 파일과 pi01 DB 표(CSV.gz)를 `D:\project\crois\RTLS\data\<날짜>\<pi>\`로 받고, sha256 검증 후에만 Pi에 백업 표시를 쓴다. 로그 `data\backup.log`.
+    - 첫 실행: 12/13 → pi01 11 MB, pi02~04 각 약 650 KB, 검증 OK, 4대 표시 기록. 12/14는 내일 09:50에 받는다.
+    - 되돌리기: Pi `sudo systemctl disable --now rtls-retention.timer`, PC `Unregister-ScheduledTask -TaskName 'RTLS PC backup'`.
+    - 개선 여지: 엔진 JSONL의 range(하루 약 3.8 GB)는 각 Pi 원본·DB와 중복 → 끄면 pi01도 14일 보관 가능 (T09 끝난 뒤 검토).
 
 ## 출처(앵커 4개) 비교 — `tests/compare_sources.py`
 각 Pi 원본 저장(`/var/lib/rtls/raw/<A>_<UTC날짜>.jsonl`)을 기간별로 모아 같은 UWB 주기(tag, seq)를 맞춰 비교한다. 결과 `tests/results/compare_sources_*.md/.csv`.
