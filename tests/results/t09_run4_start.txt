@@ -1,0 +1,1 @@
+T09_RUN4_START_MS=1797208857549 (2026-12-14 09:40:57 KST) 4 tags 25 Hz; engine: state 5 Hz, range_sources A0,A1; web: 5 Hz tick. Run 3 (09:20:03) aborted 09:36:00 for engine CPU work.

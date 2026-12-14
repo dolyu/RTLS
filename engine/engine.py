@@ -74,6 +74,7 @@ CREATE INDEX IF NOT EXISTS state_event_ts ON state_event(ts_ms);
 
 class Store:
     def __init__(self, data_dir):
+        self._day_n, self._day = None, None
         self.dir = data_dir
         os.makedirs(os.path.join(data_dir, "jsonl"), exist_ok=True)
         self.db = sqlite3.connect(os.path.join(data_dir, "rtls.sqlite"))
@@ -89,7 +90,10 @@ class Store:
         self.last_commit = time.time()
 
     def _jsonl(self, kind, ts_ms, obj):
-        day = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).strftime("%Y%m%d")
+        dn = ts_ms // 86_400_000
+        if dn != self._day_n:
+            self._day_n, self._day = dn, datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).strftime("%Y%m%d")
+        day = self._day
         f = self.files.get((kind, day))
         if f is None:
             for k in [k for k in self.files if k[0] == kind]:
@@ -152,6 +156,7 @@ class Robot:
         self.last_valid = None  # last valid position
         self.last_range = {}  # anchor -> (range_m after offset, ts_ms) accepted by the range gate
         self.raw_hist = collections.deque(maxlen=15)  # (ts_ms, x, y) unfiltered valid positions
+        self.valid_times = collections.deque(maxlen=400)  # ts of valid positions, for pos_hz
         self.alive_state = None
         self.grade = None
 
@@ -294,8 +299,11 @@ class Engine:
             if res["pos_valid"]:
                 self.counters["pos_valid"] += 1
                 r.last_valid = res
+        if res["pos_valid"]:
+            r.valid_times.append(res["ts_ms"])
         self.out.put(("pos", res))
-        self.publish_state(r)
+        if self.cfg.get("publish_state_on_solve", False):
+            self.publish_state(r)
 
     def range_gate(self, r, dist, ts):
         """Drop a range that changed more than physically possible since the last accepted one (config range_gate)."""
@@ -363,6 +371,7 @@ class Engine:
                 "last_comm_ms": max(r.last_range_ms or 0, r.last_status_ms or 0) or None,
                 "last_status_ms": r.last_status_ms,
                 "status": r.status,
+                "pos_hz": round(sum(1 for v in r.valid_times if v > t - 5000) / 5, 1),
             }
             events = []
             if st != r.alive_state:
@@ -397,7 +406,11 @@ def main():
             log.warning("MQTT connect failed: %s", reason_code)
             return
         log.info("MQTT connected")
-        c.subscribe([("rtls/v1/anchor/+/range", 0), ("rtls/v1/anchor/+/alive", 1)])  # raw is archived by each collector
+        # Every anchor line carries the whole cycle (all anchors' ranges, verified identical 2026-12-14),
+        # so with 4 anchors two sources lose nothing: if both are down only 2 anchors remain and no fix is possible.
+        src = cfg.get("range_sources") or ["+"]
+        c.subscribe([(f"rtls/v1/anchor/{a}/range", 0) for a in src] + [("rtls/v1/anchor/+/alive", 1)])
+        log.info("range sources: %s", src)  # raw is archived by each collector
 
     def on_message(c, userdata, m):
         kind = m.topic.rsplit("/", 1)[-1]

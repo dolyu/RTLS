@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="CROIS RTLS")
 state = {"robots": {}, "anchor_rx": {}, "gateways": {}}
-last_push, last_sig, pos_times = {}, {}, {}
+pos_times = {}
 clients = set()
 loop = None
 
@@ -53,49 +53,47 @@ async def broadcast(msg):
 
 
 def on_mqtt(topic, payload):
+    """Only update the latest state here; browsers get one batched 'tick' message every TICK_S (see ticker)."""
+    t = now_ms()
+    parts = topic.split("/")
+    if parts[2] == "anchor" and parts[-1] == "range":
+        # 100 lines/s per anchor at 4 tags x 25 Hz: no JSON parsing, the arrival time is all the UI needs
+        rx = state["anchor_rx"].setdefault(parts[3], {})
+        rx["last_range_ms"] = t
+        return
     try:
         msg = json.loads(payload)
     except ValueError:
         return
-    t = now_ms()
-    parts = topic.split("/")
-    if topic.startswith("rtls/v1/robot/") and parts[-1] == "state":
-        # position rate computed here (browser pushes are throttled, so it cannot count itself)
+    if parts[2] == "robot" and parts[-1] == "state":
+        # position rate computed here (the browser only sees 5 Hz ticks)
         q = pos_times.setdefault(msg["tag_id"], collections.deque())
         if msg.get("pos_valid") and msg.get("pos_ts_ms") and (not q or q[-1] != msg["pos_ts_ms"]):
             q.append(msg["pos_ts_ms"])
         while q and q[0] < t - 5000:
             q.popleft()
-        msg["pos_hz"] = round(len(q) / 5, 1)
+        if "pos_hz" not in msg:  # engine >= 2026-12-14 sends its own 25 Hz-based value
+            msg["pos_hz"] = round(len(q) / 5, 1)
         state["robots"][msg["tag_id"]] = msg
-        out = {"type": "state", "data": msg}
-    elif topic.startswith("rtls/v1/anchor/") and parts[-1] in ("range", "alive"):
-        a = msg["anchor_id"]
-        rx = state["anchor_rx"].setdefault(a, {})
-        rx[f"last_{parts[-1]}_ms"] = msg.get("rx_ts_ms", t)
+    elif parts[2] == "anchor" and parts[-1] == "alive":
+        rx = state["anchor_rx"].setdefault(msg["anchor_id"], {})
+        rx["last_alive_ms"] = msg.get("rx_ts_ms", t)
         rx["pi"] = msg.get("pi")
-        if parts[-1] == "range":
-            rx["ranges_m"] = msg.get("ranges_m")
-        out = {"type": "anchor", "data": {"anchor_id": a, **rx}}
-    elif topic.startswith("rtls/v1/gateway/"):
+    elif parts[2] == "gateway":
         state["gateways"][msg.get("pi", parts[3])] = msg
-        out = {"type": "gateway", "data": msg}
-    else:
-        return
-    # throttle pushes to browsers (robot 10/s, anchor 4/s, gateway always); state above is always current
-    d = out["data"]
-    key = (out["type"], d.get("tag_id") or d.get("anchor_id") or d.get("pi"))
-    if out["type"] == "state":
-        sig = (d.get("pos_valid"), d.get("alive_state"), (d.get("quality") or {}).get("grade"))
-        if sig != last_sig.get(key):
-            last_sig[key] = sig
-            last_push[key] = 0
-    gap = {"state": 100, "anchor": 250}.get(out["type"], 0)
-    if t - last_push.get(key, 0) < gap:
-        return
-    last_push[key] = t
-    if loop:
-        asyncio.run_coroutine_threadsafe(broadcast(out), loop)
+
+
+TICK_S = 0.2  # 5 Hz to browsers: one message with every robot, anchor and gateway
+
+
+async def ticker():
+    while True:
+        await asyncio.sleep(TICK_S)
+        if clients:
+            try:  # MQTT thread may add a key while we serialise; skip that tick
+                await broadcast({"type": "tick", "data": {"server_ts_ms": now_ms(), **state}})
+            except RuntimeError:
+                pass
 
 
 @app.on_event("startup")
@@ -113,6 +111,7 @@ async def startup():
     c.connect_async(MQTT_HOST, MQTT_PORT, keepalive=30)
     c.loop_start()
     app.state.mqtt = c
+    app.state.ticker = asyncio.create_task(ticker())
 
 
 @app.get("/")
@@ -133,7 +132,7 @@ def status():
 
 @app.get("/api/history")
 def history(tag: str = "R0", from_ms: int = Query(None, alias="from"), to_ms: int = Query(None, alias="to"),
-            limit: int = 20000):
+            limit: int = 20000, step_ms: int = 200):
     to_ms = to_ms or now_ms()
     from_ms = from_ms or to_ms - 10 * 60 * 1000
     db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
@@ -144,7 +143,14 @@ def history(tag: str = "R0", from_ms: int = Query(None, alias="from"), to_ms: in
             (tag, from_ms, to_ms, limit)).fetchall()
     finally:
         db.close()
-    return {"tag": tag, "from": from_ms, "to": to_ms,
+    if step_ms > 0:  # thin out to one point per step (25 Hz x 4 tags is far more than a chart needs)
+        kept, last = [], None
+        for r in rows:
+            if last is None or r[0] - last >= step_ms:
+                kept.append(r)
+                last = r[0]
+        rows = kept
+    return {"tag": tag, "from": from_ms, "to": to_ms, "step_ms": step_ms,
             "points": [{"ts_ms": r[0], "x_m": r[1], "y_m": r[2], "residual_m": r[3], "n_anchors": r[4],
                         "pos_valid": bool(r[5])} for r in rows]}
 

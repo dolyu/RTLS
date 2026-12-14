@@ -122,9 +122,11 @@ function applySnapshot(st) {
 function onState(s) {
   const tag = s.tag_id, prev = robots[tag];
   robots[tag] = s;
+  mapDirty = true;
   if (s.pos_valid && s.pos_ts_ms && (!prev || prev.pos_ts_ms !== s.pos_ts_ms)) {
     const p = {t: s.pos_ts_ms, x: s.x_m, y: s.y_m};
-    (trails[tag] = trails[tag] || []).push(p);
+    const tr = (trails[tag] = trails[tag] || []);
+    if (!tr.length || p.t - tr[tr.length - 1].t >= SERIES_STEP_MS) tr.push(p);
     pushSeries(tag, p);
   }
 }
@@ -135,7 +137,8 @@ function connect() {
   ws.onclose = () => { conn.textContent = "연결 끊김 · 재시도 중"; conn.className = ""; setTimeout(connect, 2000); };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.type === "snapshot") applySnapshot(m.data);
+    if (m.type === "tick") { for (const r of Object.values(m.data.robots || {})) onState(r); Object.assign(anchorRx, m.data.anchor_rx || {}); Object.assign(gateways, m.data.gateways || {}); }
+    else if (m.type === "snapshot") applySnapshot(m.data);
     else if (m.type === "state") onState(m.data);
     else if (m.type === "anchor") anchorRx[m.data.anchor_id] = m.data;
     else if (m.type === "gateway") gateways[m.data.pi] = m.data;
@@ -148,6 +151,7 @@ function fit(canvas) {
   }
   const ctx = canvas.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0); return [ctx, r.width, r.height];
 }
+let mapDirty = true;
 function drawMap() {
   const [ctx, W, H] = fit(document.getElementById("map"));
   ctx.clearRect(0, 0, W, H);
@@ -183,7 +187,7 @@ function drawMap() {
     ctx.fillText(`${k}${live ? "" : " (STALE)"}`, px(a[0]) + 10, py(a[1]) - 8);
   }
   for (const [tag, tr] of Object.entries(trails)) {
-    trails[tag] = tr.filter(p => p.t > now - TRAIL_MS);
+    while (tr.length && tr[0].t <= now - TRAIL_MS) tr.shift();
     ctx.strokeStyle = color(tag) + "55"; ctx.lineWidth = 2; ctx.beginPath();
     trails[tag].forEach((p, i) => i ? ctx.lineTo(px(p.x), py(p.y)) : ctx.moveTo(px(p.x), py(p.y))); ctx.stroke();
   }
@@ -227,7 +231,7 @@ function drawChart() {
     for (let v = Math.ceil(vmin / gs) * gs; v <= vmax; v += gs) { ctx.beginPath(); ctx.moveTo(l, py(v)); ctx.lineTo(W - r, py(v)); ctx.stroke(); ctx.fillText(v.toFixed(1), 14, py(v) + 4); }
     ctx.fillStyle = "#1d2330"; ctx.font = "bold 12px system-ui"; ctx.fillText(key.toUpperCase(), 0, top + ph / 2 + 4); ctx.font = "11px system-ui";
     for (const [tag, ser] of Object.entries(series)) {
-      series[tag] = ser.filter(p => p.t > t0);
+      while (ser.length && ser[0].t <= t0) ser.shift();
       if (hidden.has(tag)) continue;
       ctx.strokeStyle = color(tag); ctx.lineWidth = 1.5; ctx.beginPath(); let prev = null;
       for (const p of series[tag]) {
@@ -251,10 +255,12 @@ document.addEventListener("click", e => {
 });
 const fmtAge = ms => ms == null ? "–" : ms < 1000 ? `${ms} ms 전` : ms < 60000 ? `${(ms / 1000).toFixed(1)} 초 전` : `${Math.round(ms / 60000)} 분 전`;
 const badge = ([cls, text]) => `<span class="badge ${cls}">${text}</span>`;
+const htmlCache = {};
+function setHTML(id, html) { if (htmlCache[id] !== html) { htmlCache[id] = html; document.getElementById(id).innerHTML = html; } }
 function drawPanel() {
   const now = srvNow();
   const tags = Object.keys(robots).sort();
-  if (tags.length) document.getElementById("robots").innerHTML = tags.map(tag => {
+  if (tags.length) setHTML("robots", tags.map(tag => {
     const r = robots[tag], q = r.quality || {}, fresh = r.pos_valid && !r.pos_stale;
     const xy = r.x_m == null ? "–" : `${r.x_m.toFixed(2)} <small>m</small>, ${r.y_m.toFixed(2)} <small>m</small>`;
     const res = q.residual_m == null ? "" : ` · 잔차 ${(q.residual_m * 100).toFixed(0)} cm`;
@@ -264,24 +270,28 @@ function drawPanel() {
       <div class="meta"><span>${(r.pos_hz ?? 0).toFixed(1)} Hz</span><span>위치 ${fmtAge(r.pos_ts_ms ? Math.max(0, now - r.pos_ts_ms) : null)}${r.pos_stale ? " · STALE" : ""}</span>
         <span>앵커 ${q.n_anchors ?? "–"}${res}${q.reason ? " · " + q.reason : ""}</span>
         <span>${r.status ? `상태 boot ${r.status.boot_id} #${r.status.status_seq}` : "상태 미수신"}</span></div></div>`;
-  }).join("");
-  document.getElementById("anc").innerHTML = Object.keys(anchors).sort().map(k => {
+  }).join(""));
+  setHTML("anc", Object.keys(anchors).sort().map(k => {
     const pi = PIS[k] || "?", gw = gateways[pi], rx = anchorRx[k] || {};
     const age = rx.last_range_ms ? now - rx.last_range_ms : null;
     const gwOk = gw && gw.online && now - (gw.last_seen || 0) < 15000;
     return `<div class="chip"><b>${k}</b>${pi}<div class="badges">
       ${badge(gw ? (gwOk ? ["b-ok", "망 ON"] : ["b-bad", "망 OFF"]) : ["b-off", "망 ?"])}
       ${gw ? badge(gw.serial_ok ? ["b-ok", "USB"] : ["b-bad", "USB 끊김"]) : ""}
-      ${age == null ? badge(["b-bad", "수신 없음"]) : badge(age < STALE_MS ? ["b-ok", "수신 " + fmtAge(Math.max(0, age))] : ["b-bad", "STALE"])}</div></div>`;
-  }).join("");
+      ${age == null ? badge(["b-bad", "수신 없음"]) : badge(age < STALE_MS ? ["b-ok", "수신 정상"] : ["b-bad", "STALE " + fmtAge(age)])}</div></div>`;
+  }).join(""));
   document.getElementById("clock").textContent = new Date(now).toLocaleTimeString("ko-KR");
 }
-let lastPanel = 0;
+// Render budget: map <= 10 fps and only when something changed, panel 2 fps, chart 1 fps.
+let lastPanel = 0, lastChart = 0, lastMap = 0, lastForce = 0;
 function draw(ts) {
-  drawMap();
-  if (ts - lastPanel > 250) { drawPanel(); drawChart(); lastPanel = ts; }
+  if (ts - lastForce > 500) { mapDirty = true; lastForce = ts; }  // stale fading needs a slow refresh
+  if (mapDirty && ts - lastMap >= 100) { drawMap(); mapDirty = false; lastMap = ts; }
+  if (ts - lastPanel >= 500) { drawPanel(); lastPanel = ts; }
+  if (ts - lastChart >= 1000) { drawChart(); lastChart = ts; }
   requestAnimationFrame(draw);
 }
+window.addEventListener("resize", () => { mapDirty = true; lastChart = 0; });
 init();
 </script>
 </body>

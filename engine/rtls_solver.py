@@ -44,7 +44,7 @@ def solve_xy(anchors_xyz, d_m, z_tag, x0=None, iters=30):
         sty = (sxx * by - sxy * bx) / det
         px += stx
         py += sty
-        if stx * stx + sty * sty < 1e-10:
+        if stx * stx + sty * sty < 1e-8:  # 0.1 mm
             break
     sq = 0.0
     for (ax, ay, _), dd, z2 in zip(a, d, dz2):
@@ -54,6 +54,17 @@ def solve_xy(anchors_xyz, d_m, z_tag, x0=None, iters=30):
 
 
 def geometry_ok(anchors_xyz, min_area_m2=0.5):
+    key = (tuple(tuple(map(float, p[:2])) for p in anchors_xyz), min_area_m2)
+    v = _geom_cache.get(key)
+    if v is None:
+        v = _geom_cache[key] = _geometry_ok(anchors_xyz, min_area_m2)
+    return v
+
+
+_geom_cache = {}
+
+
+def _geometry_ok(anchors_xyz, min_area_m2=0.5):
     """False if the used anchors are (nearly) on one line."""
     a = np.asarray(anchors_xyz, dtype=float)[:, :2]
     if len(a) < 3:
