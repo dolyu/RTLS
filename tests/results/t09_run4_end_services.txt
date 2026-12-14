@@ -1,0 +1,15 @@
+rtls-pi01 rtls-collector active=active NRestarts=0 since=Mon 2026-12-14 09:40:25 KST
+rtls-pi01 rtls-engine active=active NRestarts=0 since=Mon 2026-12-14 09:39:18 KST
+rtls-pi01 rtls-web active=active NRestarts=0 since=Mon 2026-12-14 15:50:35 KST
+rtls-pi01 mosquitto active=active NRestarts=0 since=Sun 2026-12-13 22:27:17 KST
+rtls-pi01 warnings_8h: 0
+/dev/mmcblk0p2   29G  8.0G   20G  29% /
+rtls-pi02 rtls-collector active=active NRestarts=0 since=Mon 2026-12-14 09:18:15 KST
+rtls-pi02 warnings_8h: 0
+/dev/mmcblk0p2   29G  4.7G   23G  18% /
+rtls-pi03 rtls-collector active=active NRestarts=0 since=Mon 2026-12-14 09:19:47 KST
+rtls-pi03 warnings_8h: 0
+/dev/mmcblk0p2   29G  4.7G   23G  18% /
+rtls-pi04 rtls-collector active=active NRestarts=0 since=Mon 2026-12-14 09:17:15 KST
+rtls-pi04 warnings_8h: 0
+/dev/mmcblk0p2   29G  4.7G   23G  18% /
