@@ -1,0 +1,7 @@
+[Unit]
+Description=RTLS data retention (gzip old JSONL, prune old SQLite rows)
+
+[Service]
+Type=oneshot
+User=crois
+ExecStart=/usr/local/bin/rtls-retention.sh
