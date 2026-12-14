@@ -390,10 +390,33 @@ class Engine:
             self.publish_state(r)
 
 
+LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height")
+
+
+def load_layout(cfg):
+    """Site layout edited from the dashboard (anchor coordinates, tag heights) overrides engine.json.
+    File: <data_dir>/layout.json, written by the web app. Returns its mtime (0 if absent)."""
+    path = os.path.join(cfg.get("data_dir", "/var/lib/rtls"), "layout.json")
+    try:
+        mt = os.path.getmtime(path)
+        with open(path, encoding="utf-8") as f:
+            lay = json.load(f)
+    except (OSError, ValueError):
+        return 0
+    for k in LAYOUT_KEYS:
+        if k in lay:
+            cfg[k] = lay[k]
+    return mt
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     with open(CFG_PATH, encoding="utf-8") as f:
         cfg = json.load(f)
+    layout_path = os.path.join(cfg.get("data_dir", "/var/lib/rtls"), "layout.json")
+    layout_mt = load_layout(cfg)
+    if layout_mt:
+        log.info("layout.json applied: anchors %s", cfg["anchors"])
     store = Store(cfg.get("data_dir", "/var/lib/rtls"))
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="rtls-engine")
     if MQTT_USER:
@@ -446,7 +469,20 @@ def main():
     period = 1.0 / cfg.get("state_publish_hz", 5)
     last_state = 0
     last_log = time.time()
+    last_layout_check = 0
     while running:
+        if time.time() - last_layout_check >= 2:
+            last_layout_check = time.time()
+            try:
+                mt = os.path.getmtime(layout_path)
+            except OSError:
+                mt = 0
+            if mt and mt != layout_mt:
+                layout_mt = load_layout(cfg)
+                with eng.lock:
+                    eng.anchors = cfg["anchors"]
+                    eng.groups.clear()
+                log.info("layout.json reloaded: anchors %s, tag_height %s", cfg["anchors"], cfg.get("tag_height"))
         eng.tick()
         if time.time() - last_state >= period:
             eng.publish_all()

@@ -2,7 +2,7 @@
 """RTLS web dashboard backend (pi01).
 
 MQTT (rtls/v1/robot/+/state, rtls/v1/anchor/+/range|alive, rtls/v1/gateway/+/status) -> WebSocket /ws
-REST: /api/anchors, /api/status, /api/history?tag=R0&from=<ms>&to=<ms>
+REST: /api/anchors (GET; POST saves the site layout), /api/status, /api/history?tag=R0&from=<ms>&to=<ms>
 Run: uvicorn app:app --host 0.0.0.0 --port 8000 (see rtls-web.service)
 """
 import asyncio
@@ -13,7 +13,7 @@ import sqlite3
 import time
 
 import paho.mqtt.client as mqtt
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
 ENGINE_CFG = os.environ.get("ENGINE_CONFIG", "/etc/rtls/engine.json")
@@ -35,9 +35,34 @@ def now_ms():
     return time.time_ns() // 1_000_000
 
 
+DATA_DIR = os.environ.get("RTLS_DATA_DIR", "/var/lib/rtls")
+LAYOUT_PATH = os.path.join(DATA_DIR, "layout.json")  # read by the engine every 2 s (overrides engine.json)
+LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height")
+
+
 def load_cfg():
     with open(ENGINE_CFG, encoding="utf-8") as f:
-        return json.load(f)
+        cfg = json.load(f)
+    try:
+        with open(LAYOUT_PATH, encoding="utf-8") as f:
+            lay = json.load(f)
+        for k in LAYOUT_KEYS:
+            if k in lay:
+                cfg[k] = lay[k]
+        cfg["_layout"] = {k: lay.get(k) for k in ("updated_ms", "note", "input")}
+    except (OSError, ValueError):
+        cfg["_layout"] = None
+    return cfg
+
+
+def num(v, lo, hi, what):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise HTTPException(400, f"{what}: 숫자가 아님")
+    if not (lo <= v <= hi) or v != v:
+        raise HTTPException(400, f"{what}: {lo}~{hi} 범위를 벗어남 ({v})")
+    return round(v, 3)
 
 
 async def broadcast(msg):
@@ -153,7 +178,49 @@ def index():
 @app.get("/api/anchors")
 def anchors():
     cfg = load_cfg()
-    return {"anchors": cfg["anchors"], "tag_height": cfg.get("tag_height", {})}
+    return {"anchors": cfg["anchors"], "tag_height": cfg.get("tag_height", {}),
+            "default_tag_height": cfg.get("default_tag_height", 1.0), "layout": cfg["_layout"]}
+
+
+@app.post("/api/anchors")
+def save_anchors(body: dict = Body(...)):
+    """Save the site layout: {"anchors": {"A0": [x, y, z], ...}, "tag_height": {"R0": 1.0}, "default_tag_height": 1.0,
+    "note": "...", "input": {...how it was entered...}}. The previous file is kept in layout_history/."""
+    cfg = load_cfg()
+    known = set(cfg["anchors"])
+    src = body.get("anchors") or {}
+    if set(src) != known:
+        raise HTTPException(400, f"앵커 {sorted(known)} 전부 필요 (받음 {sorted(src)})")
+    anchors = {}
+    for a, v in src.items():
+        if not isinstance(v, (list, tuple)) or len(v) != 3:
+            raise HTTPException(400, f"{a}: [x, y, z] 필요")
+        anchors[a] = [num(v[0], -500, 500, f"{a} x"), num(v[1], -500, 500, f"{a} y"), num(v[2], -5, 30, f"{a} z")]
+    pts = [anchors[a][:2] for a in ("A0", "A1", "A3", "A2") if a in anchors] or [anchors[a][:2] for a in sorted(anchors)]
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            if (pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2 < 0.25 ** 2:
+                raise HTTPException(400, "두 앵커가 25 cm보다 가까움 — 입력 확인")
+    xs, ys = zip(*pts)
+    hull_area = 0.5 * abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1])))
+    if max(xs) - min(xs) < 0.5 or max(ys) - min(ys) < 0.5:
+        raise HTTPException(400, "앵커가 거의 한 줄로 놓임 — 위치 계산 불가")
+    th = {t: num(v, 0, 10, f"{t} 높이") for t, v in (body.get("tag_height") or cfg.get("tag_height", {})).items()}
+    lay = {"anchors": anchors, "tag_height": th,
+           "default_tag_height": num(body.get("default_tag_height", cfg.get("default_tag_height", 1.0)), 0, 10, "기본 태그 높이"),
+           "updated_ms": now_ms(), "note": str(body.get("note", ""))[:200], "input": body.get("input")}
+    hist = os.path.join(DATA_DIR, "layout_history")
+    os.makedirs(hist, exist_ok=True)
+    if os.path.exists(LAYOUT_PATH):
+        os.replace(LAYOUT_PATH, os.path.join(hist, time.strftime("layout_%Y%m%d_%H%M%S.json")))
+    else:  # first save: keep the engine.json layout as the original
+        with open(os.path.join(hist, "layout_original_engine_json.json"), "w", encoding="utf-8") as f:
+            json.dump({k: cfg.get(k) for k in LAYOUT_KEYS}, f, indent=1)
+    tmp = LAYOUT_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(lay, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, LAYOUT_PATH)
+    return {"ok": True, "layout": lay, "polygon_area_m2": round(hull_area, 2)}
 
 
 @app.get("/api/status")

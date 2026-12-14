@@ -56,6 +56,19 @@
     #chart { flex:none; height:220px; }
   }
 .chip .src{font-size:11px;opacity:.75;margin-top:2px;font-variant-numeric:tabular-nums}
+.btn{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
+.btn.pri{background:#2b6cb0;color:#fff;border-color:#2b6cb0}.btn:disabled{opacity:.45;cursor:default}
+#layoutBtn{margin-left:auto}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:10}
+.dlg[hidden]{display:none}
+.dlgbox{background:var(--card);border-radius:10px;width:min(1100px,96vw);max-height:94vh;overflow:auto;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.dlghead,.dlgfoot{display:flex;gap:10px;align-items:center}.dlghead .btn,.dlgfoot #lmsg{margin-left:auto}
+.tabs{margin:10px 0;display:flex;gap:6px}.tab.on{background:var(--ink);color:#fff}
+.dlgbody{display:flex;gap:18px}.dlgleft{flex:1.3}.dlgright{flex:1}
+.frm{width:auto;margin-bottom:10px}.frm input{width:90px;font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:4px}.frm input.s{width:60px}
+.hint{font-size:13px;color:var(--mute);margin:4px 0 8px}
+#lprev{width:100%;max-width:420px;border:1px solid var(--line);border-radius:6px;background:#fbfbfc}
+.err{color:var(--bad)}.okc{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -63,7 +76,44 @@
   <h1>CROIS RTLS 관제</h1>
   <span id="conn">연결 중…</span>
   <span class="legend" id="clock"></span>
+  <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
 </header>
+<div id="layoutDlg" class="dlg" hidden>
+ <div class="dlgbox">
+  <div class="dlghead"><b>앵커 위치 설정</b><span class="legend" id="layoutInfo"></span><button class="btn" onclick="closeLayout()">닫기</button></div>
+  <div class="tabs"><button class="btn tab on" data-m="dist" onclick="setMode('dist')">줄자 거리로 입력</button><button class="btn tab" data-m="xy" onclick="setMode('xy')">좌표 직접 입력</button></div>
+  <div class="dlgbody">
+   <div class="dlgleft">
+    <div id="m-dist">
+     <p class="hint">줄자로 잰 앵커 사이 거리(안테나 중심 사이 직선거리, m)를 넣으세요. A0이 원점, A0→A1이 +X 방향, A2는 +Y 쪽으로 놓입니다. 높이가 다르면 수평거리로 자동 환산합니다.</p>
+     <table class="frm"><tr><th>구간</th><th>거리 (m)</th><th>계산 후 차이</th></tr>
+      <tr><td>A0–A1</td><td><input id="d01"></td><td id="e01"></td></tr>
+      <tr><td>A0–A2</td><td><input id="d02"></td><td id="e02"></td></tr>
+      <tr><td>A1–A2 (대각)</td><td><input id="d12"></td><td id="e12"></td></tr>
+      <tr><td>A0–A3 (대각)</td><td><input id="d03"></td><td id="e03"></td></tr>
+      <tr><td>A1–A3</td><td><input id="d13"></td><td id="e13"></td></tr>
+      <tr><td>A2–A3</td><td><input id="d23"></td><td id="e23"></td></tr></table>
+     <table class="frm"><tr><th>앵커 높이 z (m, 바닥→안테나)</th><td>A0 <input id="z0" class="s"></td><td>A1 <input id="z1" class="s"></td><td>A2 <input id="z2" class="s"></td><td>A3 <input id="z3" class="s"></td></tr></table>
+    </div>
+    <div id="m-xy" hidden>
+     <p class="hint">각 앵커의 좌표(m)를 직접 넣으세요. 도면 좌표를 쓰면 지도도 같은 좌표로 그려집니다.</p>
+     <table class="frm"><tr><th>앵커</th><th>X</th><th>Y</th><th>Z (높이)</th></tr>
+      <tr><td>A0</td><td><input id="x0"></td><td><input id="y0"></td><td><input id="xz0"></td></tr>
+      <tr><td>A1</td><td><input id="x1"></td><td><input id="y1"></td><td><input id="xz1"></td></tr>
+      <tr><td>A2</td><td><input id="x2"></td><td><input id="y2"></td><td><input id="xz2"></td></tr>
+      <tr><td>A3</td><td><input id="x3"></td><td><input id="y3"></td><td><input id="xz3"></td></tr></table>
+    </div>
+    <table class="frm"><tr><th>태그 높이 (m)</th><td>R0 <input id="t0" class="s"></td><td>R1 <input id="t1" class="s"></td><td>R2 <input id="t2" class="s"></td><td>R3 <input id="t3" class="s"></td></tr></table>
+    <p>메모 <input id="lnote" style="width:70%" placeholder="예: 3공장 A라인, 줄자 측정 홍길동"></p>
+   </div>
+   <div class="dlgright">
+    <svg id="lprev" viewBox="0 0 300 300"></svg>
+    <div id="lres" class="legend"></div>
+   </div>
+  </div>
+  <div class="dlgfoot"><span id="lmsg"></span><button class="btn" onclick="calcLayout()">계산·미리보기</button><button class="btn pri" id="lsave" onclick="saveLayout()" disabled>저장 (엔진에 즉시 적용)</button></div>
+ </div>
+</div>
 <main>
   <section class="card mapcard">
     <h2>위치 지도 (단위 m, 원점 A0) · 흐린 점 = 마지막 위치(stale)</h2>
@@ -110,6 +160,7 @@ async function init() {
   connect();
   setInterval(syncClock, 10000);
   requestAnimationFrame(draw);
+  if (location.hash === "#layout") { await openLayout(); calcLayout(); }
 }
 async function syncClock() {
   try { const st = await (await fetch("/api/status")).json(); clockOffset = st.server_ts_ms - Date.now(); } catch (e) {}
@@ -161,7 +212,7 @@ function drawMap() {
   const pad = 0.3, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
   const m = 36, s = Math.min((W - 2 * m) / (x1 - x0), (H - 2 * m) / (y1 - y0));
   const px = x => m + (x - x0) * s, py = y => H - m - (y - y0) * s;
-  const step = (x1 - x0) > 6 ? 1 : 0.25, major = step * 2;
+  const span = Math.max(x1 - x0, y1 - y0), step = span > 40 ? 5 : span > 12 ? 2 : span > 6 ? 1 : 0.25, major = step * 2;
   ctx.lineWidth = 1; ctx.font = "11px system-ui"; ctx.fillStyle = "#6b7383";
   for (let g = Math.ceil(x0 / step) * step; g <= x1; g += step) {
     const isM = Math.abs(g / major - Math.round(g / major)) < 1e-6;
@@ -294,6 +345,93 @@ function draw(ts) {
   requestAnimationFrame(draw);
 }
 window.addEventListener("resize", () => { mapDirty = true; lastChart = 0; });
+// ---- anchor layout editor (tape distances or coordinates) -> POST /api/anchors, engine reloads within 2 s
+const AK = ["A0", "A1", "A2", "A3"], TK = ["R0", "R1", "R2", "R3"];
+let lmode = "dist", lcalc = null, lcur = null;
+const $ = id => document.getElementById(id), fv = id => { const v = $(id).value.trim().replace(",", "."); return v === "" ? NaN : Number(v); };
+function setMode(m) { lmode = m; document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  $("m-dist").hidden = m !== "dist"; $("m-xy").hidden = m !== "xy"; lcalc = null; $("lsave").disabled = true; }
+async function openLayout() {
+  lcur = await (await fetch("/api/anchors")).json();
+  const a = lcur.anchors, d = (p, q) => Math.hypot(a[p][0] - a[q][0], a[p][1] - a[q][1], a[p][2] - a[q][2]).toFixed(3);
+  [["d01","A0","A1"],["d02","A0","A2"],["d12","A1","A2"],["d03","A0","A3"],["d13","A1","A3"],["d23","A2","A3"]].forEach(([id,p,q]) => $(id).value = d(p, q));
+  AK.forEach((k, i) => { $("z" + i).value = a[k][2]; $("x" + i).value = a[k][0]; $("y" + i).value = a[k][1]; $("xz" + i).value = a[k][2]; });
+  TK.forEach((t, i) => $("t" + i).value = lcur.tag_height[t] ?? lcur.default_tag_height);
+  const L = lcur.layout; $("layoutInfo").textContent = L ? `현재: ${new Date(L.updated_ms).toLocaleString("ko-KR")} 저장${L.note ? " · " + L.note : ""}` : "현재: 기본 설정(engine.json)";
+  $("lnote").value = ""; $("lmsg").textContent = ""; $("lres").innerHTML = ""; setMode(lmode); drawPrev(a, null);
+  $("layoutDlg").hidden = false;
+}
+function closeLayout() { $("layoutDlg").hidden = true; }
+function fromDistances() {
+  const z = [0,1,2,3].map(i => fv("z" + i)), D = {}, H = {};
+  for (const k of ["01","02","12","03","13","23"]) {
+    D[k] = fv("d" + k); const dz = z[+k[0]] - z[+k[1]];
+    if (!(D[k] > 0)) throw `거리 A${k[0]}–A${k[1]} 입력 필요`;
+    if (D[k] <= Math.abs(dz)) throw `A${k[0]}–A${k[1]} 거리가 높이 차보다 작음`;
+    H[k] = Math.sqrt(D[k] ** 2 - dz ** 2);
+  }
+  if (z.some(v => isNaN(v))) throw "앵커 높이 z 입력 필요";
+  const p = [[0, 0], [H["01"], 0]];
+  const x2 = (H["02"] ** 2 - H["12"] ** 2 + H["01"] ** 2) / (2 * H["01"]), y2s = H["02"] ** 2 - x2 ** 2;
+  if (y2s <= 0) throw "A0·A1·A2 거리로 삼각형이 안 만들어짐 (A0–A2, A1–A2 확인)";
+  p.push([x2, Math.sqrt(y2s)]);
+  // A3: least squares on its distances to A0, A1, A2 (start from the A0/A1 circle crossing on the +Y side)
+  let x3 = (H["03"] ** 2 - H["13"] ** 2 + H["01"] ** 2) / (2 * H["01"]), y3 = Math.sqrt(Math.max(0.01, H["03"] ** 2 - x3 ** 2));
+  const tgt = [[p[0], H["03"]], [p[1], H["13"]], [p[2], H["23"]]];
+  for (let it = 0; it < 50; it++) {
+    let a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0;
+    for (const [[ax, ay], h] of tgt) { const dx = x3 - ax, dy = y3 - ay, r = Math.hypot(dx, dy) || 1e-9, e = r - h, jx = dx / r, jy = dy / r;
+      a11 += jx * jx; a12 += jx * jy; a22 += jy * jy; b1 += jx * e; b2 += jy * e; }
+    const det = a11 * a22 - a12 * a12; if (Math.abs(det) < 1e-12) break;
+    const sx = (a22 * b1 - a12 * b2) / det, sy = (a11 * b2 - a12 * b1) / det; x3 -= sx; y3 -= sy;
+    if (sx * sx + sy * sy < 1e-12) break;
+  }
+  p.push([x3, y3]);
+  const anchors = {}; AK.forEach((k, i) => anchors[k] = [+p[i][0].toFixed(3), +p[i][1].toFixed(3), z[i]]);
+  const err = {}; for (const k of ["01","02","12","03","13","23"]) { const A = anchors["A" + k[0]], B = anchors["A" + k[1]];
+    err[k] = Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]) - D[k]; }
+  return {anchors, err, input: {mode: "tape_distances_m", d: D, z}};
+}
+function fromXY() {
+  const anchors = {};
+  AK.forEach((k, i) => { const v = [fv("x" + i), fv("y" + i), fv("xz" + i)]; if (v.some(n => isNaN(n))) throw `${k} 좌표 입력 필요`; anchors[k] = v; });
+  return {anchors, err: null, input: {mode: "coordinates_m"}};
+}
+function calcLayout() {
+  try {
+    lcalc = lmode === "dist" ? fromDistances() : fromXY();
+    const th = {}; TK.forEach((t, i) => { const v = fv("t" + i); if (isNaN(v)) throw `${t} 태그 높이 입력 필요`; th[t] = v; }); lcalc.tag_height = th;
+    let worst = 0;
+    if (lcalc.err) for (const [k, e] of Object.entries(lcalc.err)) { worst = Math.max(worst, Math.abs(e));
+      $("e" + k).innerHTML = `<span class="${Math.abs(e) > 0.03 ? "err" : "okc"}">${e >= 0 ? "+" : ""}${(e * 100).toFixed(1)} cm</span>`; }
+    const a = lcalc.anchors;
+    $("lres").innerHTML = "<b>계산된 좌표</b><br>" + AK.map(k => `${k}: X ${a[k][0].toFixed(3)}, Y ${a[k][1].toFixed(3)}, Z ${a[k][2]}`).join("<br>")
+      + (lcalc.err ? `<br>입력 거리와 최대 차이 <b class="${worst > 0.03 ? "err" : "okc"}">${(worst * 100).toFixed(1)} cm</b>${worst > 0.03 ? " — 3 cm 넘음: 측정값을 다시 확인하세요" : ""}` : "");
+    drawPrev(a, lcur.anchors);
+    $("lmsg").textContent = ""; $("lsave").disabled = false;
+  } catch (e) { lcalc = null; $("lsave").disabled = true; $("lmsg").innerHTML = `<span class="err">${e}</span>`; }
+}
+function drawPrev(a, old) {
+  const all = Object.values(a).concat(old ? Object.values(old) : []);
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), mn = Math.min(...xs, ...ys), span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 0.5);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), sc = 240 / span, X = v => 30 + (v - x0) * sc, Y = v => 270 - (v - y0) * sc;
+  const poly = pts => ["A0", "A1", "A3", "A2"].map(k => `${X(pts[k][0])},${Y(pts[k][1])}`).join(" ");
+  let h = old ? `<polygon points="${poly(old)}" fill="none" stroke="#bbb" stroke-dasharray="4 3"/>` : "";
+  h += `<polygon points="${poly(a)}" fill="rgba(43,108,176,.06)" stroke="#2b6cb0"/>`;
+  for (const k of AK) h += `<rect x="${X(a[k][0]) - 5}" y="${Y(a[k][1]) - 5}" width="10" height="10" fill="#c53030"/><text x="${X(a[k][0]) + 8}" y="${Y(a[k][1]) - 8}" font-size="13">${k}</text>`;
+  h += `<text x="6" y="294" font-size="11" fill="#888">${old ? "점선 = 현재 저장값, 실선 = 새 값 · " : ""}가로·세로 최대 폭 ${span.toFixed(2)} m</text>`;
+  $("lprev").innerHTML = h;
+}
+async function saveLayout() {
+  if (!lcalc || !confirm("앵커 좌표를 저장하고 엔진에 바로 적용할까요? (이전 값은 서버에 백업됩니다)")) return;
+  const r = await fetch("/api/anchors", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({anchors: lcalc.anchors, tag_height: lcalc.tag_height, note: $("lnote").value, input: lcalc.input})});
+  const j = await r.json();
+  if (!r.ok) { $("lmsg").innerHTML = `<span class="err">저장 실패: ${j.detail || r.status}</span>`; return; }
+  anchors = j.layout.anchors; mapDirty = true; trails && Object.keys(trails).forEach(t => trails[t] = []);
+  $("lmsg").innerHTML = `<span class="okc">저장됨 — 엔진이 2초 안에 새 좌표로 계산합니다</span>`; $("lsave").disabled = true;
+  setTimeout(closeLayout, 1500);
+}
 init();
 </script>
 </body>

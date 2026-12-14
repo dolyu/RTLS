@@ -108,3 +108,11 @@ ssh crois@192.168.50.3 'python3 ~/rtls/t09_report.py --start-ms <ms>'
 - 비밀번호·Wi-Fi 키는 저장소에 없다. Pi의 `/etc/rtls/rtls.env`, `/etc/mosquitto/rtls.passwd`에만 있다.
 - MQTT는 격리 LAN 전제의 평문 + 계정 인증. 외부 연결 시 TLS 필요.
 - 로봇 제어기 24 V DO는 태그에 직결하지 않는다. 절연 DI를 거쳐 3.3 V로.
+
+## 현장 앵커 위치 설정 (대시보드)
+대시보드 오른쪽 위 **앵커 위치 설정** (또는 `http://<pi01>:8000/#layout`).
+- **줄자 거리로 입력**: 앵커 사이 6개 거리(A0–A1, A0–A2, A1–A2, A0–A3, A1–A3, A2–A3, 안테나 중심 사이 직선거리)와 앵커 높이 z → 좌표 계산. A0 = 원점, A0→A1 = +X, A2는 +Y 쪽. A3 거리 3개 중 1개가 여분이라 측정 실수를 잡아낸다(입력값과 계산값 차이 3 cm 넘으면 빨간색).
+- **좌표 직접 입력**: 도면 좌표(x, y, z).
+- 태그 높이(R0~R3)도 같이 저장. 저장하면 `/var/lib/rtls/layout.json`에 쓰고 엔진이 2초 안에 다시 읽는다(재시작 불필요). 이전 값은 `/var/lib/rtls/layout_history/`에 남는다. `layout.json`이 `engine.json`의 anchors/tag_height보다 우선.
+- 현장을 옮기면 거리 보정(`range_offset_m`, 현재 −0.6 m)도 현장에서 다시 확인할 것(T01 방식).
+
