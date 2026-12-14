@@ -1,0 +1,52 @@
+{
+ "tag": "R0",
+ "start_ms": 1797204931369,
+ "end_ms": 1797205531369,
+ "duration_h": 0.167,
+ "positions": 14998,
+ "valid": 14997,
+ "mean_valid_hz": 24.995,
+ "expected_slots_at_hz": 3000,
+ "hz_basis": 5.0,
+ "valid_position_rate_pct": 499.9,
+ "valid_of_computed_pct": 99.99,
+ "longest_valid_gaps_s": [
+  {
+   "gap_s": 0.2,
+   "from_ms": 1797205106841
+  },
+  {
+   "gap_s": 0.2,
+   "from_ms": 1797204941405
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797204940604
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797204941604
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797204955045
+  }
+ ],
+ "n_anchors_hist": {
+  "1": 1,
+  "4": 14997
+ },
+ "hourly": [
+  {
+   "hour": 0,
+   "positions": 14998,
+   "valid": 14997
+  }
+ ],
+ "range_cycles_by_reporting_anchor": {
+  "A0": 2816,
+  "A1": 2816,
+  "A2": 2816,
+  "A3": 2816
+ }
+}

@@ -16,6 +16,7 @@ ap.add_argument("--end-ms", type=int, default=0)
 ap.add_argument("--db", default="/var/lib/rtls/rtls.sqlite")
 ap.add_argument("--hz", type=float, default=5.0)
 ap.add_argument("--tag", default="R0")
+ap.add_argument("--all-tags", action="store_true", help="report every tag seen in the window")
 a = ap.parse_args()
 end = a.end_ms or time.time_ns() // 1_000_000
 db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
@@ -35,7 +36,9 @@ out = {
     "positions": n_all, "valid": n_valid or 0,
     "mean_valid_hz": round((n_valid or 0) / dur_s, 3) if dur_s else None,
     "expected_slots_at_hz": int(dur_s * a.hz), "hz_basis": a.hz,
-    "valid_position_rate_pct": round(100 * (n_valid or 0) / (dur_s * a.hz), 2) if dur_s else None,
+    # work instruction: valid results / expected results at a fixed 5 Hz -> count 200 ms slots holding >= 1 valid position
+    "valid_slots": len(set((t - a.start_ms) * a.hz // 1000 for t in ts)),
+    "valid_position_rate_pct": round(100 * len(set((t - a.start_ms) * a.hz // 1000 for t in ts)) / int(dur_s * a.hz), 2) if dur_s else None,
     "valid_of_computed_pct": round(100 * (n_valid or 0) / n_all, 2) if n_all else None,
     "longest_valid_gaps_s": [{"gap_s": round(g / 1000, 1), "from_ms": x} for g, x in gaps[-5:][::-1]],
     "n_anchors_hist": dict(nanc),

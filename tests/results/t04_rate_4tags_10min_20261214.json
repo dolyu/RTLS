@@ -1,0 +1,215 @@
+[
+{
+ "tag": "R0",
+ "start_ms": 1797206014874,
+ "end_ms": 1797206614874,
+ "duration_h": 0.167,
+ "positions": 15000,
+ "valid": 14998,
+ "mean_valid_hz": 24.997,
+ "expected_slots_at_hz": 3000,
+ "hz_basis": 5.0,
+ "valid_slots": 3000,
+ "valid_position_rate_pct": 100.0,
+ "valid_of_computed_pct": 99.99,
+ "longest_valid_gaps_s": [
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206138547
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206442022
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206022680
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206353110
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206330910
+  }
+ ],
+ "n_anchors_hist": {
+  "4": 15000
+ },
+ "hourly": [
+  {
+   "hour": 0,
+   "positions": 15000,
+   "valid": 14998
+  }
+ ],
+ "range_cycles_by_reporting_anchor": {
+  "A0": 2816,
+  "A1": 2816,
+  "A2": 2816,
+  "A3": 2816
+ }
+}
+,
+{
+ "tag": "R1",
+ "start_ms": 1797206014874,
+ "end_ms": 1797206614874,
+ "duration_h": 0.167,
+ "positions": 15001,
+ "valid": 14999,
+ "mean_valid_hz": 24.998,
+ "expected_slots_at_hz": 3000,
+ "hz_basis": 5.0,
+ "valid_slots": 3000,
+ "valid_position_rate_pct": 100.0,
+ "valid_of_computed_pct": 99.99,
+ "longest_valid_gaps_s": [
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206308875
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206022680
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206084479
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206198515
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206162654
+  }
+ ],
+ "n_anchors_hist": {
+  "3": 1,
+  "4": 15000
+ },
+ "hourly": [
+  {
+   "hour": 0,
+   "positions": 15001,
+   "valid": 14999
+  }
+ ],
+ "range_cycles_by_reporting_anchor": {
+  "A0": 2816,
+  "A1": 2816,
+  "A2": 2816,
+  "A3": 2816
+ }
+}
+,
+{
+ "tag": "R2",
+ "start_ms": 1797206014874,
+ "end_ms": 1797206614874,
+ "duration_h": 0.167,
+ "positions": 14986,
+ "valid": 14976,
+ "mean_valid_hz": 24.96,
+ "expected_slots_at_hz": 3000,
+ "hz_basis": 5.0,
+ "valid_slots": 3000,
+ "valid_position_rate_pct": 100.0,
+ "valid_of_computed_pct": 99.93,
+ "longest_valid_gaps_s": [
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206500688
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206501287
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206508485
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206502692
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206035612
+  }
+ ],
+ "n_anchors_hist": {
+  "4": 14986
+ },
+ "hourly": [
+  {
+   "hour": 0,
+   "positions": 14986,
+   "valid": 14976
+  }
+ ],
+ "range_cycles_by_reporting_anchor": {
+  "A0": 2816,
+  "A1": 2816,
+  "A2": 2816,
+  "A3": 2816
+ }
+}
+,
+{
+ "tag": "R3",
+ "start_ms": 1797206014874,
+ "end_ms": 1797206614874,
+ "duration_h": 0.167,
+ "positions": 15000,
+ "valid": 15000,
+ "mean_valid_hz": 25.0,
+ "expected_slots_at_hz": 3000,
+ "hz_basis": 5.0,
+ "valid_slots": 3000,
+ "valid_position_rate_pct": 100.0,
+ "valid_of_computed_pct": 100.0,
+ "longest_valid_gaps_s": [
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206259942
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206607543
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206604063
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206565064
+  },
+  {
+   "gap_s": 0.1,
+   "from_ms": 1797206489542
+  }
+ ],
+ "n_anchors_hist": {
+  "3": 1,
+  "4": 14999
+ },
+ "hourly": [
+  {
+   "hour": 0,
+   "positions": 15000,
+   "valid": 15000
+  }
+ ],
+ "range_cycles_by_reporting_anchor": {
+  "A0": 2816,
+  "A1": 2816,
+  "A2": 2816,
+  "A3": 2816
+ }
+}
+]

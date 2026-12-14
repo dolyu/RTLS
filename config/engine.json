@@ -1,12 +1,33 @@
 {
   "_comment": "Units m, UTC epoch ms. 1.5 m square test layout (2026-12-13). z = antenna centre height.",
   "anchors": {
-    "A0": [0.0, 0.0, 1.0],
-    "A1": [1.5, 0.0, 1.0],
-    "A2": [0.0, 1.5, 1.0],
-    "A3": [1.5, 1.5, 1.0]
+    "A0": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "A1": [
+      1.5,
+      0.0,
+      1.0
+    ],
+    "A2": [
+      0.0,
+      1.5,
+      1.0
+    ],
+    "A3": [
+      1.5,
+      1.5,
+      1.0
+    ]
   },
-  "tag_height": {"R0": 1.0, "R1": 1.0, "R2": 1.0, "R3": 1.0},
+  "tag_height": {
+    "R0": 1.0,
+    "R1": 1.0,
+    "R2": 1.0,
+    "R3": 1.0
+  },
   "default_tag_height": 1.0,
   "range_scale": 1.0,
   "range_offset_m": -0.6,
@@ -23,5 +44,24 @@
   "offline_after_ms": 2000,
   "status_timeout_ms": 2000,
   "state_publish_hz": 5,
-  "data_dir": "/var/lib/rtls"
+  "data_dir": "/var/lib/rtls",
+  "range_gate": {
+    "enabled": true,
+    "base_m": 0.15,
+    "max_speed_mps": 2.0,
+    "reset_after_ms": 1000,
+    "_note": "drop a range that moved more than base + speed*dt since the last accepted one (per tag, per anchor)"
+  },
+  "outlier_leave_one_out": {
+    "enabled": true,
+    "try_above_residual_m": 0.3,
+    "improve_ratio": 0.5,
+    "_note": "with >=4 anchors and residual above threshold, re-solve without each anchor; keep the best if residual halves"
+  },
+  "position_filter": {
+    "enabled": true,
+    "median_n": 5,
+    "window_ms": 500,
+    "_note": "published/stored x_m,y_m = median of last 5 raw positions (~0.2 s at 25 Hz); raw kept in x_raw_m,y_raw_m"
+  }
 }

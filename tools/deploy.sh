@@ -9,7 +9,7 @@ PIS="192.168.45.121 192.168.45.188 192.168.45.100 192.168.45.137"
 SSH="ssh -F /dev/null -o ConnectTimeout=5"; SCP="scp -F /dev/null -q"
 if [[ $WHAT == all || $WHAT == gateway ]]; then
   for ip in $PIS; do
-    $SSH crois@$ip 'mkdir -p ~/rtls/gateway'
+    $SSH crois@$ip 'mkdir -p ~/rtls/gateway && sudo install -d -o crois -g crois /var/lib/rtls /var/lib/rtls/raw'
     $SCP gateway/collector.py gateway/uwb_parser.py crois@$ip:rtls/gateway/
     $SCP config/tag_map.json systemd/rtls-collector.service crois@$ip:/tmp/
     $SSH crois@$ip 'sudo install -m644 /tmp/tag_map.json /etc/rtls/tag_map.json && sudo install -m644 /tmp/rtls-collector.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable -q rtls-collector && sudo systemctl restart rtls-collector && echo "$(hostname) collector $(systemctl is-active rtls-collector)"'

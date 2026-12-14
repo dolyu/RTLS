@@ -22,6 +22,7 @@ the state (no stale/replayed data).
 Storage (single writer): <data_dir>/jsonl/YYYYMMDD_<kind>.jsonl and rtls.sqlite (long format, UTC ms).
 """
 import json
+import collections
 import logging
 import os
 import queue
@@ -79,6 +80,10 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(SCHEMA)
+        cols = [c[1] for c in self.db.execute("PRAGMA table_info(pos)")]
+        for c in ("x_raw_m", "y_raw_m", "dropped"):  # added 2026-12-14: unfiltered position, anchor removed as outlier
+            if c not in cols:
+                self.db.execute(f"ALTER TABLE pos ADD COLUMN {c} {'TEXT' if c == 'dropped' else 'REAL'}")
         self.files = {}
         self.pending = 0
         self.last_commit = time.time()
@@ -91,19 +96,28 @@ class Store:
                 self.files.pop(k).close()
             f = open(os.path.join(self.dir, "jsonl", f"{day}_{kind}.jsonl"), "a", buffering=1)
             self.files[(kind, day)] = f
-        f.write(json.dumps(obj, separators=(",", ":")) + "\n")
+        f.write((obj if isinstance(obj, str) else json.dumps(obj, separators=(",", ":"))) + "\n")
 
-    def write(self, kind, obj):
+    def write_line(self, kind, ts_ms, line):
+        """Append an already-serialized JSON line (raw / range payload as received)."""
+        self._jsonl(kind, ts_ms, line)
+
+    def write(self, kind, obj, line=None):
         ts = obj.get("rx_ts_ms") or obj.get("ts_ms") or now_ms()
-        self._jsonl(kind, ts, obj)
+        self._jsonl(kind, ts, line if line is not None else obj)
         x = self.db.execute
         if kind == "range":
-            rows = [(ts, obj["tag_id"], a, obj["anchor_id"], obj.get("range_seq"), v) for a, v in obj["ranges_m"].items()]
-            self.db.executemany("INSERT INTO range VALUES (?,?,?,?,?,?)", rows)
-            self.pending += len(rows)
+            # each anchor line repeats the whole cycle; store the reporting anchor's own range only
+            own = obj["ranges_m"].get(obj["anchor_id"])
+            if own is not None:
+                self.db.execute("INSERT INTO range VALUES (?,?,?,?,?,?)",
+                                (ts, obj["tag_id"], obj["anchor_id"], obj["anchor_id"], obj.get("range_seq"), own))
+                self.pending += 1
         elif kind == "pos":
-            x("INSERT INTO pos VALUES (?,?,?,?,?,?,?,?)", (ts, obj["tag_id"], obj.get("seq"), obj.get("x_m"), obj.get("y_m"),
-                                                           obj.get("residual_m"), obj.get("n_anchors"), int(bool(obj.get("pos_valid")))))
+            x("INSERT INTO pos (ts_ms, tag_id, seq, x_m, y_m, residual_m, n_anchors, pos_valid, x_raw_m, y_raw_m, dropped)"
+              " VALUES (?,?,?,?,?,?,?,?,?,?,?)", (ts, obj["tag_id"], obj.get("seq"), obj.get("x_m"), obj.get("y_m"),
+                                                           obj.get("residual_m"), obj.get("n_anchors"), int(bool(obj.get("pos_valid"))),
+                                                           obj.get("x_raw_m"), obj.get("y_raw_m"), obj.get("dropped")))
             self.pending += 1
         elif kind == "alive":
             x("INSERT INTO alive VALUES (?,?,?,?,?,?,?)", (ts, obj["tag_id"], obj["anchor_id"], obj.get("alive"),
@@ -136,6 +150,8 @@ class Robot:
         self.status = None  # dict alive/boot_id/status_seq
         self.pos = None  # last solved result (valid or not)
         self.last_valid = None  # last valid position
+        self.last_range = {}  # anchor -> (range_m after offset, ts_ms) accepted by the range gate
+        self.raw_hist = collections.deque(maxlen=15)  # (ts_ms, x, y) unfiltered valid positions
         self.alive_state = None
         self.grade = None
 
@@ -151,7 +167,7 @@ class Engine:
         self.robots = {}
         self.out = queue.Queue()
         self.counters = {"range_msgs": 0, "late_dup": 0, "too_old": 0, "out_of_range": 0, "alive_msgs": 0,
-                         "alive_dup": 0, "alive_old": 0, "pos": 0, "pos_valid": 0}
+                         "alive_dup": 0, "alive_old": 0, "pos": 0, "pos_valid": 0, "gate_reject": 0, "loo_drop": 0}
 
     def robot(self, tag):
         r = self.robots.get(tag)
@@ -228,22 +244,49 @@ class Engine:
         used = [a for a in sorted(g["ranges"]) if a in self.anchors]
         z = self.cfg.get("tag_height", {}).get(tag, self.cfg.get("default_tag_height", 1.0))
         res = {"tag_id": tag, "seq": seq, "ts_ms": g["ts"], "n_anchors": len(used), "anchors": used,
-               "src_anchors": sorted(g["src"]), "pos_valid": False, "x_m": None, "y_m": None, "residual_m": None}
+               "src_anchors": sorted(g["src"]), "pos_valid": False, "x_m": None, "y_m": None, "residual_m": None,
+               "x_raw_m": None, "y_raw_m": None, "dropped": None}
         offs = self.cfg.get("range_offset_m_by_anchor", {})
         if len(used) < self.cfg["min_anchors"]:
             res["reason"] = f"only {len(used)} anchors"
         else:
+            dist = {a: statistics.median(g["ranges"][a]) * self.cfg["range_scale"] + offs.get(a, self.cfg["range_offset_m"])
+                    for a in used}
+            dist = self.range_gate(r, dist, g["ts"])
+            used = res["anchors"] = sorted(dist)
+            res["n_anchors"] = len(used)
             axyz = [self.anchors[a] for a in used]
-            d = [statistics.median(g["ranges"][a]) * self.cfg["range_scale"] + offs.get(a, self.cfg["range_offset_m"]) for a in used]
-            if not geometry_ok(axyz, self.cfg["min_area_m2"]):
+            d = [dist[a] for a in used]
+            if len(used) < self.cfg["min_anchors"]:
+                res["reason"] = f"only {len(used)} anchors after range gate"
+            elif not geometry_ok(axyz, self.cfg["min_area_m2"]):
                 res["reason"] = "anchor geometry"
             else:
-                x0 = None if r.last_valid is None else (r.last_valid["x_m"], r.last_valid["y_m"])
+                x0 = None if r.last_valid is None else (r.last_valid["x_raw_m"], r.last_valid["y_raw_m"])
                 xy, rms = solve_xy(axyz, d, z, x0=x0)
-                res.update(x_m=round(float(xy[0]), 3), y_m=round(float(xy[1]), 3), residual_m=round(rms, 3))
+                lo = self.cfg.get("outlier_leave_one_out", {})
+                if lo.get("enabled") and len(used) >= 4 and rms > lo.get("try_above_residual_m", 0.2):
+                    best = None
+                    for k in range(len(used)):
+                        sub = [i for i in range(len(used)) if i != k]
+                        sa = [axyz[i] for i in sub]
+                        if not geometry_ok(sa, self.cfg["min_area_m2"]):
+                            continue
+                        sxy, srms = solve_xy(sa, [d[i] for i in sub], z, x0=x0)
+                        if best is None or srms < best[2]:
+                            best = (k, sxy, srms)
+                    if best and best[2] < rms * lo.get("improve_ratio", 0.5):
+                        res["dropped"] = used[best[0]]
+                        xy, rms = best[1], best[2]
+                        self.counters["loo_drop"] += 1
+                        res["n_anchors"] = len(used) - 1
+                res.update(x_raw_m=round(float(xy[0]), 3), y_raw_m=round(float(xy[1]), 3), residual_m=round(rms, 3))
                 if rms <= self.cfg["max_residual_m"]:
                     res["pos_valid"] = True
+                    fx, fy = self.smooth(r, g["ts"], float(xy[0]), float(xy[1]))
+                    res.update(x_m=round(fx, 3), y_m=round(fy, 3))
                 else:
+                    res.update(x_m=res["x_raw_m"], y_m=res["y_raw_m"])
                     res["reason"] = "residual"
         self.counters["pos"] += 1
         with self.lock:
@@ -253,6 +296,33 @@ class Engine:
                 r.last_valid = res
         self.out.put(("pos", res))
         self.publish_state(r)
+
+    def range_gate(self, r, dist, ts):
+        """Drop a range that changed more than physically possible since the last accepted one (config range_gate)."""
+        gc = self.cfg.get("range_gate", {})
+        if not gc.get("enabled"):
+            return dist
+        out = {}
+        for a, v in dist.items():
+            prev = r.last_range.get(a)
+            if prev is not None and ts - prev[1] < gc.get("reset_after_ms", 1000):
+                allowed = gc.get("base_m", 0.15) + gc.get("max_speed_mps", 2.0) * (ts - prev[1]) / 1000
+                if abs(v - prev[0]) > allowed:
+                    self.counters["gate_reject"] += 1
+                    continue
+            r.last_range[a] = (v, ts)
+            out[a] = v
+        return out
+
+    def smooth(self, r, ts, x, y):
+        """Median of the last N unfiltered valid positions within window_ms (config position_filter)."""
+        fc = self.cfg.get("position_filter", {})
+        r.raw_hist.append((ts, x, y))
+        n = fc.get("median_n", 0)
+        if not fc.get("enabled") or n <= 1:
+            return x, y
+        pts = [p for p in list(r.raw_hist)[-n:] if ts - p[0] <= fc.get("window_ms", 500)]
+        return statistics.median(p[1] for p in pts), statistics.median(p[2] for p in pts)
 
     # ---- state -------------------------------------------------------------
     def grade(self, r):
@@ -327,23 +397,24 @@ def main():
             log.warning("MQTT connect failed: %s", reason_code)
             return
         log.info("MQTT connected")
-        c.subscribe([("rtls/v1/anchor/+/range", 0), ("rtls/v1/anchor/+/alive", 1), ("rtls/v1/anchor/+/raw", 0)])
+        c.subscribe([("rtls/v1/anchor/+/range", 0), ("rtls/v1/anchor/+/alive", 1)])  # raw is archived by each collector
 
     def on_message(c, userdata, m):
+        kind = m.topic.rsplit("/", 1)[-1]
+        if kind == "raw":  # archive as received, no parsing needed
+            eng.out.put(("raw", None, m.payload.decode(errors="replace")))
+            return
         try:
             msg = json.loads(m.payload)
         except ValueError:
             log.warning("bad JSON on %s", m.topic)
             return
-        kind = m.topic.rsplit("/", 1)[-1]
         try:
             if kind == "range":
                 eng.add_range(msg)
-                eng.out.put(("range", msg))
+                eng.out.put(("range", msg, m.payload.decode()))
             elif kind == "alive":
                 eng.add_alive(msg)
-            elif kind == "raw":
-                eng.out.put(("raw", msg))
         except (KeyError, TypeError, ValueError):
             log.exception("bad message on %s: %r", m.topic, m.payload[:200])
 
@@ -369,11 +440,15 @@ def main():
             last_state = time.time()
         for i in range(2000):
             try:
-                kind, obj = eng.out.get(timeout=0.01 if i == 0 else 0)
+                item = eng.out.get(timeout=0.01 if i == 0 else 0)
             except queue.Empty:
                 break
+            kind, obj = item[0], item[1]
             try:
-                store.write(kind, obj)
+                if kind == "raw":
+                    store.write_line("raw", now_ms(), item[2])
+                else:
+                    store.write(kind, obj, item[2] if len(item) > 2 else None)
             except Exception:
                 log.exception("store failed for %s", kind)
         if time.time() - store.last_commit > 1.0:

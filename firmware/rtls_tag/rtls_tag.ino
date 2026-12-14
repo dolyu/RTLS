@@ -23,7 +23,9 @@
 */
 
 // ---------------- user config ----------------
-#define TAG_ID 0            // R0 -> 0, R1 -> 1, ...
+#ifndef TAG_ID
+#define TAG_ID 0            // R0 -> 0, R1 -> 1, ... (or build with -DTAG_ID=n)
+#endif
 #define PAN_ID "0000"
 #define TAG_CAP 4           // tag capacity (4 robots)
 #define SLOT_MS 10          // 6.8M extended packet minimum 10 ms -> 4 x 10 ms = 25 Hz

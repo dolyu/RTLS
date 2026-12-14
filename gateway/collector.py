@@ -110,13 +110,33 @@ def make_client():
     return c
 
 
+RAW_DIR = os.environ.get("RAW_DIR", "/var/lib/rtls/raw")
+_raw_file = [None, None]  # (day, file)
+
+
+def archive_raw(ts, raw_json):
+    """Keep every serial line locally (one JSONL per anchor per UTC day), independent of the network."""
+    day = time.strftime("%Y%m%d", time.gmtime(ts / 1000))
+    try:
+        if _raw_file[0] != day:
+            if _raw_file[1]:
+                _raw_file[1].close()
+            os.makedirs(RAW_DIR, exist_ok=True)
+            _raw_file[:] = [day, open(os.path.join(RAW_DIR, f"{ANCHOR_ID}_{day}.jsonl"), "a", buffering=1 << 16)]
+        _raw_file[1].write(raw_json + "\n")
+    except OSError as e:
+        warn("raw_archive", "raw archive write failed: %s", e)
+
+
 def handle_line(client, line):
     global last_uwb_rx_ms
     ts = now_ms()
     last_uwb_rx_ms = ts
     stats["lines"] += 1
     total["lines"] += 1
-    client.publish(f"{BASE}/raw", json.dumps({"anchor_id": ANCHOR_ID, "pi": PI_SHORT, "rx_ts_ms": ts, "raw": line}), qos=0)
+    raw_json = json.dumps({"anchor_id": ANCHOR_ID, "pi": PI_SHORT, "rx_ts_ms": ts, "raw": line})
+    client.publish(f"{BASE}/raw", raw_json, qos=0)
+    archive_raw(ts, raw_json)
     kind, data, problems = parse_line(line)
     for p in problems:
         warn(p.split(":")[0], "%s in %r", p, line)
