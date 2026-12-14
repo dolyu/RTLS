@@ -15,7 +15,7 @@
 - Python 3.13.5 venv `~/rtls-venv`: paho-mqtt 2.2.0, pyserial 3.5, numpy 2.5.5 (+ pi01: fastapi 0.168.0, uvicorn 0.56.0)
 - Broker: mosquitto 2.0.21 (pi01, 1883 평문, 인증 필수, 격리 LAN 전용)
 - 시간 동기: chrony, 4대 모두 NTP 대비 1 ms 이내 (2026-12-13 확인)
-- **2026-12-14 22:56 Wi-Fi 변경** (23:09 PC도 8456_5G, 192.168.50.2): SK_1AC0_5G(192.168.45.x, ch36) → **8456_5G (192.168.50.x, ch149, 다른 공유기)**. 사전 시험 접속에서 받은 주소: pi01 192.168.50.3, pi02 .4, pi03 .5, pi04 .6 (DHCP, 공유기에서 예약 권장). 신호 48~59 %(이전 75~87 %).
+- **2026-12-14 22:56 Wi-Fi 변경** (23:09 PC도 8456_5G, 192.168.50.2): SK_1AC0_5G(192.168.45.x, ch36) → **8456_5G (192.168.50.x, ch149, 다른 공유기)**. 사전 시험 접속에서 받은 주소: pi01 192.168.50.3, pi02 .4, pi03 .5, pi04 .6 (공유기 ipTIME A604SR에서 MAC 기준 DHCP 예약 완료, 2026-12-14 23:22. 5 GHz 채널은 이미 149 고정·80 MHz. 이 공유기의 WAN은 SK 공유기 아래 192.168.45.243 — 이중 NAT). 신호 48~59 %(이전 75~87 %).
   - pi02~04 collector는 `MQTT_HOST=rtls-broker`, chrony는 `server rtls-broker`. `/etc/hosts`의 rtls-broker는 `rtls-find-broker.timer`가 1분마다 pi01 Wi-Fi MAC(dc:a6:32:9e:87:33)으로 찾아 갱신(DHCP 주소가 바뀌어도 동작). pi01 collector는 127.0.0.1.
   - 이전 망 프로필은 지우지 않고 자동 연결만 끔. 되돌리기: `sudo nmcli con modify netplan-wlan0-SK_1AC0_5G connection.autoconnect yes && sudo nmcli con up netplan-wlan0-SK_1AC0_5G`, 설정 백업 `*.bak-20261214w`. 스크립트 `tools/wifi/`, 로그 `/var/log/rtls-wifi-switch.log`.
   - Wi-Fi 비밀번호는 각 Pi의 NetworkManager 설정에만 있고 저장소·문서에는 없음.
