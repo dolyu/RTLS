@@ -37,7 +37,7 @@ def now_ms():
 
 DATA_DIR = os.environ.get("RTLS_DATA_DIR", "/var/lib/rtls")
 LAYOUT_PATH = os.path.join(DATA_DIR, "layout.json")  # read by the engine every 2 s (overrides engine.json)
-LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height")
+LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height", "solve_mode", "z3d")
 
 
 def load_cfg():
@@ -179,7 +179,8 @@ def index():
 def anchors():
     cfg = load_cfg()
     return {"anchors": cfg["anchors"], "tag_height": cfg.get("tag_height", {}),
-            "default_tag_height": cfg.get("default_tag_height", 1.0), "layout": cfg["_layout"]}
+            "default_tag_height": cfg.get("default_tag_height", 1.0), "layout": cfg["_layout"],
+            "solve_mode": cfg.get("solve_mode", "2d"), "z3d": cfg.get("z3d", {})}
 
 
 @app.post("/api/anchors")
@@ -206,7 +207,18 @@ def save_anchors(body: dict = Body(...)):
     if max(xs) - min(xs) < 0.5 or max(ys) - min(ys) < 0.5:
         raise HTTPException(400, "앵커가 거의 한 줄로 놓임 — 위치 계산 불가")
     th = {t: num(v, 0, 10, f"{t} 높이") for t, v in (body.get("tag_height") or cfg.get("tag_height", {})).items()}
-    lay = {"anchors": anchors, "tag_height": th,
+    mode = body.get("solve_mode", cfg.get("solve_mode", "2d"))
+    if mode not in ("2d", "3d"):
+        raise HTTPException(400, "solve_mode는 2d 또는 3d")
+    z3 = dict(cfg.get("z3d") or {})
+    zin = body.get("z3d") or {}
+    if "z_min_m" in zin:
+        z3["z_min_m"] = num(zin["z_min_m"], -5, 30, "Z 최소")
+    if "z_max_m" in zin:
+        z3["z_max_m"] = num(zin["z_max_m"], -5, 30, "Z 최대")
+    if z3.get("z_min_m", 0) >= z3.get("z_max_m", 3):
+        raise HTTPException(400, "Z 최소가 최대보다 크거나 같음")
+    lay = {"anchors": anchors, "tag_height": th, "solve_mode": mode, "z3d": z3,
            "default_tag_height": num(body.get("default_tag_height", cfg.get("default_tag_height", 1.0)), 0, 10, "기본 태그 높이"),
            "updated_ms": now_ms(), "note": str(body.get("note", ""))[:200], "input": body.get("input")}
     hist = os.path.join(DATA_DIR, "layout_history")

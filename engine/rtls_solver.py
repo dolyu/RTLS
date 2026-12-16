@@ -76,3 +76,72 @@ def _geometry_ok(anchors_xyz, min_area_m2=0.5):
                 v1, v2 = a[j] - a[i], a[k] - a[i]
                 best = max(best, abs(v1[0] * v2[1] - v1[1] * v2[0]) / 2)
     return best >= min_area_m2
+
+
+def solve_xyz(anchors_xyz, d_m, z0, xy0=None, z_min=None, z_max=None, iters=40):
+    """Optional 3D fix (solve_mode "3d"): Gauss-Newton on (x, y, z) with Huber weights (0.3 m).
+
+    z0: start height (the configured tag height), kept inside [z_min, z_max] to avoid the mirror
+    solution when anchors are (nearly) at one height. Returns (x, y, z, rms_m, vdop).
+    vdop = sqrt(Q_zz) of (J^T J)^-1 at the solution: Z error ~= vdop x range error. Needs >= 4 anchors.
+    """
+    a = [(float(p[0]), float(p[1]), float(p[2])) for p in anchors_xyz]
+    d = [float(v) for v in d_m]
+    if len(a) < 4:
+        raise ValueError("need >= 4 anchors for 3D")
+    if xy0 is not None:
+        px, py = float(xy0[0]), float(xy0[1])
+    else:
+        px, py = sum(p[0] for p in a) / len(a), sum(p[1] for p in a) / len(a)
+    pz = float(z0)
+
+    def clampz(z):
+        if z_min is not None and z < z_min:
+            return z_min
+        if z_max is not None and z > z_max:
+            return z_max
+        return z
+
+    def normal(weighted):
+        m = [[0.0] * 3 for _ in range(3)]
+        b = [0.0] * 3
+        for (ax, ay, az), dd in zip(a, d):
+            dx, dy, dz = px - ax, py - ay, pz - az
+            est = max(math.sqrt(dx * dx + dy * dy + dz * dz), 1e-6)
+            r = est - dd
+            j = (dx / est, dy / est, dz / est)
+            w = 1.0
+            if weighted and abs(r) > 0.3:
+                w = 0.3 / abs(r)
+            for i in range(3):
+                b[i] -= w * j[i] * r
+                for k in range(3):
+                    m[i][k] += w * j[i] * j[k]
+        return m, b
+
+    def inv3(m):
+        (a11, a12, a13), (a21, a22, a23), (a31, a32, a33) = m
+        det = a11 * (a22 * a33 - a23 * a32) - a12 * (a21 * a33 - a23 * a31) + a13 * (a21 * a32 - a22 * a31)
+        if abs(det) < 1e-12:
+            return None
+        return [[(a22 * a33 - a23 * a32) / det, (a13 * a32 - a12 * a33) / det, (a12 * a23 - a13 * a22) / det],
+                [(a23 * a31 - a21 * a33) / det, (a11 * a33 - a13 * a31) / det, (a13 * a21 - a11 * a23) / det],
+                [(a21 * a32 - a22 * a31) / det, (a12 * a31 - a11 * a32) / det, (a11 * a22 - a12 * a21) / det]]
+
+    for _ in range(iters):
+        m, b = normal(True)
+        q = inv3(m)
+        if q is None:
+            break
+        s = [sum(q[i][k] * b[k] for k in range(3)) for i in range(3)]
+        px += s[0]
+        py += s[1]
+        nz = clampz(pz + s[2])
+        s[2] = nz - pz
+        pz = nz
+        if s[0] * s[0] + s[1] * s[1] + s[2] * s[2] < 1e-8:
+            break
+    sq = sum((math.sqrt((px - ax) ** 2 + (py - ay) ** 2 + (pz - az) ** 2) - dd) ** 2 for (ax, ay, az), dd in zip(a, d))
+    q = inv3(normal(False)[0])
+    vdop = math.sqrt(q[2][2]) if q and q[2][2] > 0 else float("inf")
+    return px, py, pz, math.sqrt(sq / len(a)), vdop

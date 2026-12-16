@@ -68,6 +68,7 @@
 .frm{width:auto;margin-bottom:10px}.frm input{width:90px;font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:4px}.frm input.s{width:60px}
 .hint{font-size:13px;color:var(--mute);margin:4px 0 8px}
 #lprev{width:100%;max-width:420px;border:1px solid var(--line);border-radius:6px;background:#fbfbfc}
+.z3{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:6px 0 10px;font-size:14px}.z3 input.s{width:60px}
 .err{color:var(--bad)}.okc{color:var(--ok)}
 </style>
 </head>
@@ -104,6 +105,9 @@
       <tr><td>A3</td><td><input id="x3"></td><td><input id="y3"></td><td><input id="xz3"></td></tr></table>
     </div>
     <table class="frm"><tr><th>태그 높이 (m)</th><td>R0 <input id="t0" class="s"></td><td>R1 <input id="t1" class="s"></td><td>R2 <input id="t2" class="s"></td><td>R3 <input id="t3" class="s"></td></tr></table>
+    <div class="z3"><label><input type="checkbox" id="l3d"> <b>높이(Z)까지 계산 (3D)</b></label>
+     <span class="hint">끄면 지금처럼 2D(태그 높이 고정). 켜면 앵커 4개 이상일 때 X·Y·Z를 함께 계산 — 앵커 높이가 서로 달라야 Z가 나옴.</span><br>
+     태그가 움직이는 높이 범위 <input id="zmin" class="s"> ~ <input id="zmax" class="s"> m</div>
     <p>메모 <input id="lnote" style="width:70%" placeholder="예: 3공장 A라인, 줄자 측정 홍길동"></p>
    </div>
    <div class="dlgright">
@@ -314,7 +318,8 @@ function drawPanel() {
   const tags = Object.keys(robots).sort();
   if (tags.length) setHTML("robots", tags.map(tag => {
     const r = robots[tag], q = r.quality || {}, fresh = r.pos_valid && !r.pos_stale;
-    const xy = r.x_m == null ? "–" : `${r.x_m.toFixed(2)} <small>m</small>, ${r.y_m.toFixed(2)} <small>m</small>`;
+    const xy = r.x_m == null ? "–" : `${r.x_m.toFixed(2)} <small>m</small>, ${r.y_m.toFixed(2)} <small>m</small>`
+      + (r.solve_mode === "3d" ? (r.z_valid && r.z_m != null ? `, <small>Z</small> ${r.z_m.toFixed(2)} <small>m</small>` : ` <small title="${q.z_reason || ""}">Z 무효</small>`) : "");
     const res = q.residual_m == null ? "" : ` · 잔차 ${(q.residual_m * 100).toFixed(0)} cm`;
     return `<div class="rcard${fresh ? "" : " stale"}" style="--c:${color(tag)}">
       <div class="top"><span class="id">${tag}</span>${badge(GRADE[q.grade] || ["b-off", q.grade || "–"])}${badge(ALIVE_BADGE[r.alive_state] || ["b-off", r.alive_state])}</div>
@@ -357,6 +362,7 @@ async function openLayout() {
   [["d01","A0","A1"],["d02","A0","A2"],["d12","A1","A2"],["d03","A0","A3"],["d13","A1","A3"],["d23","A2","A3"]].forEach(([id,p,q]) => $(id).value = d(p, q));
   AK.forEach((k, i) => { $("z" + i).value = a[k][2]; $("x" + i).value = a[k][0]; $("y" + i).value = a[k][1]; $("xz" + i).value = a[k][2]; });
   TK.forEach((t, i) => $("t" + i).value = lcur.tag_height[t] ?? lcur.default_tag_height);
+  $("l3d").checked = lcur.solve_mode === "3d"; $("zmin").value = lcur.z3d.z_min_m ?? 0; $("zmax").value = lcur.z3d.z_max_m ?? 3;
   const L = lcur.layout; $("layoutInfo").textContent = L ? `현재: ${new Date(L.updated_ms).toLocaleString("ko-KR")} 저장${L.note ? " · " + L.note : ""}` : "현재: 기본 설정(engine.json)";
   $("lnote").value = ""; $("lmsg").textContent = ""; $("lres").innerHTML = ""; setMode(lmode); drawPrev(a, null);
   $("layoutDlg").hidden = false;
@@ -425,7 +431,8 @@ function drawPrev(a, old) {
 async function saveLayout() {
   if (!lcalc || !confirm("앵커 좌표를 저장하고 엔진에 바로 적용할까요? (이전 값은 서버에 백업됩니다)")) return;
   const r = await fetch("/api/anchors", {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({anchors: lcalc.anchors, tag_height: lcalc.tag_height, note: $("lnote").value, input: lcalc.input})});
+    body: JSON.stringify({anchors: lcalc.anchors, tag_height: lcalc.tag_height, note: $("lnote").value, input: lcalc.input,
+      solve_mode: $("l3d").checked ? "3d" : "2d", z3d: {z_min_m: fv("zmin"), z_max_m: fv("zmax")}})});
   const j = await r.json();
   if (!r.ok) { $("lmsg").innerHTML = `<span class="err">저장 실패: ${j.detail || r.status}</span>`; return; }
   anchors = j.layout.anchors; mapDirty = true; trails && Object.keys(trails).forEach(t => trails[t] = []);

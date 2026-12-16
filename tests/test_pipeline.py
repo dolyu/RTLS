@@ -158,3 +158,35 @@ def test_old_data_ignored(eng):
     eng.add_alive(st(t - 5000, "1", 1))              # replayed / stale after reconnect
     eng.add_range(rng(t, 1))
     assert state(eng) == "UNKNOWN"
+
+
+# ---------------------------------------------------------------- optional height (solve_mode 3d)
+def _solve_once(eng, true_xyz):
+    import math
+    t = eng.clock["t"]
+    rr = {a: math.dist(p, true_xyz) - eng.cfg["range_offset_m"] for a, p in eng.anchors.items()}
+    eng.add_range({"anchor_id": "A0", "tag_id": "R0", "range_seq": 7, "rx_ts_ms": t, "ranges_m": rr})
+    eng.clock["t"] += 150
+    eng.tick()
+    return [o for k, o in list(eng.out.queue) if k == "pos"][-1]
+
+
+def test_2d_default_has_no_height(eng):
+    p = _solve_once(eng, (0.75, 0.75, 1.0))
+    assert p["solve_mode"] == "2d" and p["z_m"] is None and not p["z_valid"] and p["pos_valid"]
+
+
+def test_3d_mixed_anchor_heights(eng):
+    eng.cfg["solve_mode"] = "3d"
+    eng.cfg["z3d"] = {"min_anchors": 4, "max_vdop": 4.0, "z_min_m": 0.0, "z_max_m": 3.0}
+    eng.anchors = eng.cfg["anchors"] = {"A0": [0, 0, 2.5], "A1": [1.5, 0, 0.3], "A2": [0, 1.5, 0.3], "A3": [1.5, 1.5, 2.5]}
+    p = _solve_once(eng, (0.5, 0.9, 1.6))
+    assert p["pos_valid"] and p["z_valid"]
+    assert abs(p["x_m"] - 0.5) < 0.02 and abs(p["y_m"] - 0.9) < 0.02 and abs(p["z_m"] - 1.6) < 0.02
+
+
+def test_3d_flat_anchors_fall_back_to_2d(eng):
+    eng.cfg["solve_mode"] = "3d"
+    eng.cfg["z3d"] = {"min_anchors": 4, "max_vdop": 4.0, "z_min_m": 0.0, "z_max_m": 3.0}
+    p = _solve_once(eng, (0.75, 0.75, 1.0))  # anchors and tag all at 1.0 m: height not observable
+    assert p["pos_valid"] and not p["z_valid"] and p["z_m"] is None and "vdop" in p.get("z_reason", "")

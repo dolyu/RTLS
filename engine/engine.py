@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 import paho.mqtt.client as mqtt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rtls_solver import geometry_ok, solve_xy  # noqa: E402
+from rtls_solver import geometry_ok, solve_xy, solve_xyz  # noqa: E402
 
 CFG_PATH = os.environ.get("ENGINE_CONFIG", "/etc/rtls/engine.json")
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
@@ -82,7 +82,7 @@ class Store:
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(SCHEMA)
         cols = [c[1] for c in self.db.execute("PRAGMA table_info(pos)")]
-        for c in ("x_raw_m", "y_raw_m", "dropped"):  # added 2026-12-14: unfiltered position, anchor removed as outlier
+        for c in ("x_raw_m", "y_raw_m", "dropped", "z_m", "z_raw_m", "vdop"):  # 2026-12-14 unfiltered/outlier, 2026-12-16 optional 3D
             if c not in cols:
                 self.db.execute(f"ALTER TABLE pos ADD COLUMN {c} {'TEXT' if c == 'dropped' else 'REAL'}")
         self.files = {}
@@ -118,10 +118,11 @@ class Store:
                                 (ts, obj["tag_id"], obj["anchor_id"], obj["anchor_id"], obj.get("range_seq"), own))
                 self.pending += 1
         elif kind == "pos":
-            x("INSERT INTO pos (ts_ms, tag_id, seq, x_m, y_m, residual_m, n_anchors, pos_valid, x_raw_m, y_raw_m, dropped)"
-              " VALUES (?,?,?,?,?,?,?,?,?,?,?)", (ts, obj["tag_id"], obj.get("seq"), obj.get("x_m"), obj.get("y_m"),
-                                                           obj.get("residual_m"), obj.get("n_anchors"), int(bool(obj.get("pos_valid"))),
-                                                           obj.get("x_raw_m"), obj.get("y_raw_m"), obj.get("dropped")))
+            x("INSERT INTO pos (ts_ms, tag_id, seq, x_m, y_m, residual_m, n_anchors, pos_valid, x_raw_m, y_raw_m, dropped,"
+              " z_m, z_raw_m, vdop) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (ts, obj["tag_id"], obj.get("seq"), obj.get("x_m"), obj.get("y_m"), obj.get("residual_m"), obj.get("n_anchors"),
+               int(bool(obj.get("pos_valid"))), obj.get("x_raw_m"), obj.get("y_raw_m"), obj.get("dropped"),
+               obj.get("z_m"), obj.get("z_raw_m"), obj.get("vdop")))
             self.pending += 1
         elif kind == "alive":
             x("INSERT INTO alive VALUES (?,?,?,?,?,?,?)", (ts, obj["tag_id"], obj["anchor_id"], obj.get("alive"),
@@ -156,6 +157,7 @@ class Robot:
         self.last_valid = None  # last valid position
         self.last_range = {}  # anchor -> (range_m after offset, ts_ms) accepted by the range gate
         self.raw_hist = collections.deque(maxlen=15)  # (ts_ms, x, y) unfiltered valid positions
+        self.z_hist = collections.deque(maxlen=15)  # (ts_ms, z) unfiltered valid heights (solve_mode 3d)
         self.valid_times = collections.deque(maxlen=400)  # ts of valid positions, for pos_hz
         self.alive_state = None
         self.grade = None
@@ -250,7 +252,8 @@ class Engine:
         z = self.cfg.get("tag_height", {}).get(tag, self.cfg.get("default_tag_height", 1.0))
         res = {"tag_id": tag, "seq": seq, "ts_ms": g["ts"], "n_anchors": len(used), "anchors": used,
                "src_anchors": sorted(g["src"]), "pos_valid": False, "x_m": None, "y_m": None, "residual_m": None,
-               "x_raw_m": None, "y_raw_m": None, "dropped": None}
+               "x_raw_m": None, "y_raw_m": None, "dropped": None,
+               "solve_mode": self.cfg.get("solve_mode", "2d"), "z_m": None, "z_raw_m": None, "z_valid": False, "vdop": None}
         offs = self.cfg.get("range_offset_m_by_anchor", {})
         if len(used) < self.cfg["min_anchors"]:
             res["reason"] = f"only {len(used)} anchors"
@@ -285,11 +288,16 @@ class Engine:
                         xy, rms = best[1], best[2]
                         self.counters["loo_drop"] += 1
                         res["n_anchors"] = len(used) - 1
+                zr = None
+                if res["solve_mode"] == "3d":  # optional height: 3D fix replaces the 2D one when it is well-conditioned
+                    xy, rms, zr = self.solve_3d(res, used, axyz, d, z, xy, rms)
                 res.update(x_raw_m=round(float(xy[0]), 3), y_raw_m=round(float(xy[1]), 3), residual_m=round(rms, 3))
                 if rms <= self.cfg["max_residual_m"]:
                     res["pos_valid"] = True
                     fx, fy = self.smooth(r, g["ts"], float(xy[0]), float(xy[1]))
                     res.update(x_m=round(fx, 3), y_m=round(fy, 3))
+                    if zr is not None:
+                        res.update(z_raw_m=round(zr, 3), z_m=round(self.smooth_z(r, g["ts"], zr), 3), z_valid=True)
                 else:
                     res.update(x_m=res["x_raw_m"], y_m=res["y_raw_m"])
                     res["reason"] = "residual"
@@ -304,6 +312,33 @@ class Engine:
         self.out.put(("pos", res))
         if self.cfg.get("publish_state_on_solve", False):
             self.publish_state(r)
+
+    def solve_3d(self, res, used, axyz, d, z_tag, xy2, rms2):
+        """solve_mode "3d" (config z3d): needs >= min_anchors (4), z kept in [z_min_m, z_max_m], vdop <= max_vdop.
+        Otherwise keep the 2D fix (tag height fixed) and give the reason in z_reason."""
+        zc = self.cfg.get("z3d", {})
+        if res.get("dropped"):  # leave-one-out removed an anchor: solve 3D on the same subset
+            keep = [i for i, a in enumerate(used) if a != res["dropped"]]
+            axyz, d = [axyz[i] for i in keep], [d[i] for i in keep]
+        if len(axyz) < zc.get("min_anchors", 4):
+            res["z_reason"] = f"3D needs {zc.get('min_anchors', 4)} anchors"
+            return xy2, rms2, None
+        x, y, zr, rms, vdop = solve_xyz(axyz, d, z_tag, xy0=xy2, z_min=zc.get("z_min_m"), z_max=zc.get("z_max_m"))
+        res["vdop"] = None if vdop == float("inf") else round(vdop, 2)
+        if vdop > zc.get("max_vdop", 4.0):
+            res["z_reason"] = "anchor heights too similar (vdop)"
+            self.counters["z_fallback"] = self.counters.get("z_fallback", 0) + 1
+            return xy2, rms2, None
+        return (x, y), rms, zr
+
+    def smooth_z(self, r, ts, z):
+        fc = self.cfg.get("position_filter", {})
+        hist = r.z_hist
+        hist.append((ts, z))
+        n = fc.get("median_n", 0)
+        if not fc.get("enabled") or n <= 1:
+            return z
+        return statistics.median(p[1] for p in list(hist)[-n:] if ts - p[0] <= fc.get("window_ms", 500))
 
     def range_gate(self, r, dist, ts):
         """Drop a range that changed more than physically possible since the last accepted one (config range_gate)."""
@@ -361,13 +396,18 @@ class Engine:
             msg = {
                 "tag_id": r.tag_id, "ts_ms": t,
                 "x_m": lv["x_m"] if lv else None, "y_m": lv["y_m"] if lv else None,
+                # optional height (solve_mode "3d"): z_valid false -> 2D fix with the configured tag height
+                "z_m": lv.get("z_m") if lv else None, "z_valid": bool(lv and lv.get("z_valid")),
+                "solve_mode": self.cfg.get("solve_mode", "2d"),
                 "pos_valid": bool(cur_valid and st != "OFFLINE"),
                 "pos_stale": not (cur_valid and st != "OFFLINE"),
                 "pos_ts_ms": lv["ts_ms"] if lv else None,
                 "alive_state": st,
                 "quality": {"grade": grade, "n_anchors": r.pos["n_anchors"] if r.pos else 0,
                             "residual_m": r.pos["residual_m"] if r.pos else None,
-                            "reason": r.pos.get("reason") if r.pos else "no data"},
+                            "reason": r.pos.get("reason") if r.pos else "no data",
+                            "vdop": r.pos.get("vdop") if r.pos else None,
+                            "z_reason": r.pos.get("z_reason") if r.pos else None},
                 "last_comm_ms": max(r.last_range_ms or 0, r.last_status_ms or 0) or None,
                 "last_status_ms": r.last_status_ms,
                 "status": r.status,
@@ -390,7 +430,7 @@ class Engine:
             self.publish_state(r)
 
 
-LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height")
+LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height", "solve_mode", "z3d")
 
 
 def load_layout(cfg):

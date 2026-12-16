@@ -70,5 +70,13 @@
     "A0",
     "A1"
   ],
-  "_range_sources_note": "anchor lines to read ranges from; each line holds the whole cycle. [] = all anchors. Use >= (anchors - min_anchors + 1) sources."
+  "_range_sources_note": "anchor lines to read ranges from; each line holds the whole cycle. [] = all anchors. Use >= (anchors - min_anchors + 1) sources.",
+  "solve_mode": "2d",
+  "z3d": {
+    "min_anchors": 4,
+    "max_vdop": 4.0,
+    "z_min_m": 0.0,
+    "z_max_m": 3.0,
+    "_note": "solve_mode 3d only: height range of tags, vdop limit (Z error ~= vdop x range error)"
+  }
 }
