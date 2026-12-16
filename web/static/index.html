@@ -58,9 +58,10 @@
 .chip .src{font-size:11px;opacity:.75;margin-top:2px;font-variant-numeric:tabular-nums}
 .btn{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
 .btn.pri{background:#2b6cb0;color:#fff;border-color:#2b6cb0}.btn:disabled{opacity:.45;cursor:default}
-#layoutBtn{margin-left:auto}
+#dlBtn{margin-left:auto}
 .dlg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:10}
 .dlg[hidden]{display:none}
+.dlbox{width:min(760px,96vw)}.dlbody h3{font-size:15px;margin:14px 0 4px}.dlbody p{margin:6px 0}.dlbody .btn{margin-right:4px}
 .dlfiles{max-height:260px;overflow:auto;font-size:13px}.dlfiles table{border-collapse:collapse;width:100%}.dlfiles td,.dlfiles th{padding:2px 8px;border-bottom:1px solid var(--line);text-align:left}
 .dlgbox{background:var(--card);border-radius:10px;width:min(1100px,96vw);max-height:94vh;overflow:auto;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
 .dlghead,.dlgfoot{display:flex;gap:10px;align-items:center}.dlghead .btn,.dlgfoot #lmsg{margin-left:auto}
@@ -82,9 +83,10 @@
   <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
 </header>
 <div id="dlDlg" class="dlg" hidden>
- <div class="dlgbox">
+ <div class="dlgbox dlbox">
   <div class="dlghead"><b>데이터 다운로드</b><button class="btn" onclick="$('dlDlg').hidden=true">닫기</button></div>
-  <div class="dlgbody">
+  <div class="dlbody">
+   <h3>처리된 데이터 (CSV)</h3>
    <p class="hint">처리된 데이터(DB) — 기간을 골라 CSV로 받기 (최대 7일, 시각은 KST 열 함께)</p>
    <p>기간 <input type="datetime-local" id="dlFrom" step="1"> ~ <input type="datetime-local" id="dlTo" step="1">
     <button class="btn" onclick="dlQuick(10)">최근 10분</button><button class="btn" onclick="dlQuick(60)">1시간</button><button class="btn" onclick="dlQuick(1440)">24시간</button></p>
@@ -93,6 +95,7 @@
       <button class="btn" onclick="dlTable('range')">거리 (range, 앵커별)</button>
       <button class="btn" onclick="dlTable('alive')">Alive 상태</button>
       <button class="btn" onclick="dlTable('state_event')">상태 변화 이벤트</button></p>
+   <h3>원본 · 엔진 로그 파일</h3>
    <p class="hint">원본 데이터(raw) — 앵커가 USB로 보낸 줄을 Pi가 받은 그대로 저장한 파일 (UTC 날짜별, 지난 날은 .gz 압축). 이 화면에서는 pi01(A0) 파일만 보여요. A1~A3 원본은 각 Pi와 PC 백업 폴더에 있어요.</p>
    <div id="dlFiles" class="dlfiles">불러오는 중…</div>
   </div>
@@ -184,6 +187,7 @@ async function init() {
   setInterval(syncClock, 10000);
   requestAnimationFrame(draw);
   if (location.hash === "#layout") { await openLayout(); calcLayout(); }
+  if (location.hash === "#download") await openDl();
 }
 async function syncClock() {
   try { const st = await (await fetch("/api/status")).json(); clockOffset = st.server_ts_ms - Date.now(); } catch (e) {}
