@@ -6,6 +6,9 @@ REST: /api/anchors (GET; POST saves the site layout), /api/status, /api/history?
 Run: uvicorn app:app --host 0.0.0.0 --port 8000 (see rtls-web.service)
 """
 import asyncio
+import csv
+import io
+import re
 import collections
 import json
 import os
@@ -14,7 +17,7 @@ import time
 
 import paho.mqtt.client as mqtt
 from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 ENGINE_CFG = os.environ.get("ENGINE_CONFIG", "/etc/rtls/engine.json")
 DB_PATH = os.environ.get("RTLS_DB", "/var/lib/rtls/rtls.sqlite")
@@ -263,6 +266,96 @@ def history(tag: str = "R0", from_ms: int = Query(None, alias="from"), to_ms: in
     return {"tag": tag, "from": from_ms, "to": to_ms, "step_ms": step_ms,
             "points": [{"ts_ms": r[0], "x_m": r[1], "y_m": r[2], "residual_m": r[3], "n_anchors": r[4],
                         "pos_valid": bool(r[5])} for r in rows]}
+
+
+# ---- data download (dashboard "데이터 다운로드") ---------------------------------------------
+DL_TABLES = {  # table -> columns (all times are UTC epoch ms; ts_iso_kst added for reading)
+    "pos": ["ts_ms", "tag_id", "seq", "x_m", "y_m", "z_m", "residual_m", "n_anchors", "pos_valid",
+            "x_raw_m", "y_raw_m", "z_raw_m", "vdop", "dropped"],
+    "range": ["ts_ms", "tag_id", "anchor_id", "src_anchor", "seq", "range_m"],
+    "alive": ["ts_ms", "tag_id", "src_anchor", "alive", "boot_id", "status_seq", "accepted"],
+    "state_event": ["ts_ms", "tag_id", "field", "old", "new"],
+}
+DL_MAX_MS = 7 * 86_400_000
+KST = 9 * 3600
+
+
+def _iso_kst(ms):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(ms / 1000 + KST)) + f".{ms % 1000:03d}"
+
+
+@app.get("/api/download/table")
+def download_table(kind: str, from_ms: int = Query(..., alias="from"), to_ms: int = Query(..., alias="to"),
+                   tag: str = ""):
+    """CSV of one SQLite table for a time window (max 7 days), optionally one tag. Streams, so large windows are fine."""
+    if kind not in DL_TABLES:
+        raise HTTPException(400, f"kind: {sorted(DL_TABLES)}")
+    if not 0 < to_ms - from_ms <= DL_MAX_MS:
+        raise HTTPException(400, "기간은 0보다 크고 7일 이하")
+    db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    have = {c[1] for c in db.execute(f"PRAGMA table_info({kind})")}
+    cols = [c for c in DL_TABLES[kind] if c in have]
+    sql = f"SELECT {', '.join(cols)} FROM {kind} WHERE ts_ms >= ? AND ts_ms < ?"
+    args = [from_ms, to_ms]
+    if tag:
+        sql += " AND tag_id = ?"
+        args.append(tag)
+    sql += " ORDER BY ts_ms"
+
+    def gen():
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["ts_iso_kst"] + cols)
+        try:
+            cur = db.execute(sql, args)
+            while True:
+                rows = cur.fetchmany(5000)
+                if not rows:
+                    break
+                for r in rows:
+                    w.writerow([_iso_kst(r[0])] + list(r))
+                yield buf.getvalue().encode("utf-8")
+                buf.seek(0)
+                buf.truncate()
+        finally:
+            db.close()
+        if buf.getvalue():
+            yield buf.getvalue().encode("utf-8")
+
+    name = f"rtls_{kind}_{tag or 'all'}_{time.strftime('%Y%m%d_%H%M', time.gmtime(from_ms / 1000 + KST))}" \
+           f"-{time.strftime('%Y%m%d_%H%M', time.gmtime(to_ms / 1000 + KST))}.csv"
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+FILE_DIRS = {"raw": "raw", "jsonl": "jsonl"}  # raw: this Pi's anchor lines as received; jsonl: engine logs
+FILE_RE = re.compile(r"^[A-Za-z0-9_]+\.jsonl(\.gz)?$")
+
+
+@app.get("/api/download/files")
+def download_files():
+    """Files kept on this Pi (pi01): raw/A0_<UTC day>.jsonl[.gz] (anchor A0 serial lines with Pi receive time —
+    every line carries the ranges to all anchors) and jsonl/<day>_<kind>.jsonl[.gz] (engine logs)."""
+    out = []
+    for k, d in FILE_DIRS.items():
+        p = os.path.join(DATA_DIR, d)
+        if not os.path.isdir(p):
+            continue
+        for n in sorted(os.listdir(p)):
+            if FILE_RE.match(n):
+                st = os.stat(os.path.join(p, n))
+                out.append({"dir": k, "name": n, "bytes": st.st_size, "mtime_ms": int(st.st_mtime * 1000)})
+    return {"files": out}
+
+
+@app.get("/api/download/file")
+def download_file(dir: str, name: str):
+    if dir not in FILE_DIRS or not FILE_RE.match(name):
+        raise HTTPException(400, "잘못된 파일")
+    path = os.path.join(DATA_DIR, FILE_DIRS[dir], name)
+    if not os.path.isfile(path):
+        raise HTTPException(404, "없음 (보존 기간이 지나 삭제됐을 수 있음)")
+    return FileResponse(path, filename=name, media_type="application/gzip" if name.endswith(".gz") else "application/x-ndjson")
 
 
 @app.websocket("/ws")

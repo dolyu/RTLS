@@ -61,6 +61,7 @@
 #layoutBtn{margin-left:auto}
 .dlg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:10}
 .dlg[hidden]{display:none}
+.dlfiles{max-height:260px;overflow:auto;font-size:13px}.dlfiles table{border-collapse:collapse;width:100%}.dlfiles td,.dlfiles th{padding:2px 8px;border-bottom:1px solid var(--line);text-align:left}
 .dlgbox{background:var(--card);border-radius:10px;width:min(1100px,96vw);max-height:94vh;overflow:auto;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
 .dlghead,.dlgfoot{display:flex;gap:10px;align-items:center}.dlghead .btn,.dlgfoot #lmsg{margin-left:auto}
 .tabs{margin:10px 0;display:flex;gap:6px}.tab.on{background:var(--ink);color:#fff}
@@ -77,8 +78,26 @@
   <h1>CROIS RTLS 관제</h1>
   <span id="conn">연결 중…</span>
   <span class="legend" id="clock"></span>
+  <button id="dlBtn" class="btn" onclick="openDl()">데이터 다운로드</button>
   <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
 </header>
+<div id="dlDlg" class="dlg" hidden>
+ <div class="dlgbox">
+  <div class="dlghead"><b>데이터 다운로드</b><button class="btn" onclick="$('dlDlg').hidden=true">닫기</button></div>
+  <div class="dlgbody">
+   <p class="hint">처리된 데이터(DB) — 기간을 골라 CSV로 받기 (최대 7일, 시각은 KST 열 함께)</p>
+   <p>기간 <input type="datetime-local" id="dlFrom" step="1"> ~ <input type="datetime-local" id="dlTo" step="1">
+    <button class="btn" onclick="dlQuick(10)">최근 10분</button><button class="btn" onclick="dlQuick(60)">1시간</button><button class="btn" onclick="dlQuick(1440)">24시간</button></p>
+   <p>태그 <select id="dlTag"><option value="">전체</option><option>R0</option><option>R1</option><option>R2</option><option>R3</option></select></p>
+   <p><button class="btn" onclick="dlTable('pos')">위치 (pos)</button>
+      <button class="btn" onclick="dlTable('range')">거리 (range, 앵커별)</button>
+      <button class="btn" onclick="dlTable('alive')">Alive 상태</button>
+      <button class="btn" onclick="dlTable('state_event')">상태 변화 이벤트</button></p>
+   <p class="hint">원본 데이터(raw) — 앵커가 USB로 보낸 줄을 Pi가 받은 그대로 저장한 파일 (UTC 날짜별, 지난 날은 .gz 압축). 이 화면에서는 pi01(A0) 파일만 보여요. A1~A3 원본은 각 Pi와 PC 백업 폴더에 있어요.</p>
+   <div id="dlFiles" class="dlfiles">불러오는 중…</div>
+  </div>
+ </div>
+</div>
 <div id="layoutDlg" class="dlg" hidden>
  <div class="dlgbox">
   <div class="dlghead"><b>앵커 위치 설정</b><span class="legend" id="layoutInfo"></span><button class="btn" onclick="closeLayout()">닫기</button></div>
@@ -366,6 +385,25 @@ async function openLayout() {
   const L = lcur.layout; $("layoutInfo").textContent = L ? `현재: ${new Date(L.updated_ms).toLocaleString("ko-KR")} 저장${L.note ? " · " + L.note : ""}` : "현재: 기본 설정(engine.json)";
   $("lnote").value = ""; $("lmsg").textContent = ""; $("lres").innerHTML = ""; setMode(lmode); drawPrev(a, null);
   $("layoutDlg").hidden = false;
+}
+function toLocalInput(ms) { const d = new Date(ms - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 19); }
+function dlQuick(min) { const t = Date.now(); $("dlFrom").value = toLocalInput(t - min * 60000); $("dlTo").value = toLocalInput(t); }
+function dlTable(kind) {
+  const f = new Date($("dlFrom").value).getTime(), t = new Date($("dlTo").value).getTime();
+  if (!(t > f)) { alert("기간을 확인해 주세요"); return; }
+  if (t - f > 7 * 86400000) { alert("최대 7일까지 받을 수 있어요"); return; }
+  location.href = `/api/download/table?kind=${kind}&from=${f}&to=${t}&tag=${encodeURIComponent($("dlTag").value)}`;
+}
+async function openDl() {
+  if (!$("dlFrom").value) dlQuick(60);
+  $("dlDlg").hidden = false;
+  try {
+    const fs = (await (await fetch("/api/download/files")).json()).files;
+    const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + " MB";
+    $("dlFiles").innerHTML = fs.length ? "<table><tr><th>구분</th><th>파일</th><th>크기</th><th>수정</th></tr>" + fs.map(f =>
+      `<tr><td>${f.dir === "raw" ? "원본" : "엔진 로그"}</td><td><a href="/api/download/file?dir=${f.dir}&name=${encodeURIComponent(f.name)}">${f.name}</a></td>`
+      + `<td>${mb(f.bytes)}</td><td>${new Date(f.mtime_ms).toLocaleString()}</td></tr>`).join("") + "</table>" : "파일 없음";
+  } catch (e) { $("dlFiles").textContent = "목록을 못 불러옴: " + e; }
 }
 function closeLayout() { $("layoutDlg").hidden = true; }
 function fromDistances() {
