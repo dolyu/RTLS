@@ -7,6 +7,8 @@ Run: uvicorn app:app --host 0.0.0.0 --port 8000 (see rtls-web.service)
 """
 import asyncio
 import csv
+import gzip
+import zlib
 import io
 import re
 import collections
@@ -346,6 +348,54 @@ def download_files():
                 st = os.stat(os.path.join(p, n))
                 out.append({"dir": k, "name": n, "bytes": st.st_size, "mtime_ms": int(st.st_mtime * 1000)})
     return {"files": out}
+
+
+RAW_MAX_MS = 86_400_000
+RAW_TS = re.compile(rb'"rx_ts_ms": ?(\d+)')
+
+
+@app.get("/api/download/raw")
+def download_raw(from_ms: int = Query(..., alias="from"), to_ms: int = Query(..., alias="to")):
+    """This Pi's raw anchor lines (A0 on pi01) received in [from, to), max 24 h, as one .jsonl.gz.
+    Reads the UTC-day files that cover the window (plain or .gz); lines are in receive order,
+    so reading stops once it is 5 s past the end."""
+    if not 0 < to_ms - from_ms <= RAW_MAX_MS:
+        raise HTTPException(400, "기간은 0보다 크고 24시간 이하")
+    rdir = os.path.join(DATA_DIR, "raw")
+    days = sorted({time.strftime("%Y%m%d", time.gmtime(t / 1000)) for t in range(from_ms - from_ms % 86_400_000, to_ms, 86_400_000)})
+    paths = []
+    for d in days:
+        for n in sorted(os.listdir(rdir)) if os.path.isdir(rdir) else []:
+            if FILE_RE.match(n) and n.split("_", 1)[-1].split(".")[0] == d:
+                paths.append(os.path.join(rdir, n))
+    if not paths:
+        raise HTTPException(404, "그 기간의 원본 파일이 없음 (보존 기간이 지났거나 Pi가 꺼져 있었음)")
+
+    def gen():
+        z = zlib.compressobj(6, zlib.DEFLATED, 31)  # gzip container
+        out = []
+        size = 0
+        for path in paths:
+            with (gzip.open(path, "rb") if path.endswith(".gz") else open(path, "rb")) as f:
+                for line in f:
+                    m = RAW_TS.search(line, 0, 120)
+                    if not m:
+                        continue
+                    t = int(m.group(1))
+                    if t >= to_ms + 5000:
+                        break
+                    if from_ms <= t < to_ms:
+                        out.append(line)
+                        size += len(line)
+                        if size > 1 << 20:
+                            yield z.compress(b"".join(out))
+                            out, size = [], 0
+        yield z.compress(b"".join(out)) + z.flush()
+
+    name = f"rtls_raw_{os.path.basename(paths[0]).split('_')[0]}_{time.strftime('%Y%m%d_%H%M%S', time.gmtime(from_ms / 1000 + KST))}" \
+           f"-{time.strftime('%Y%m%d_%H%M%S', time.gmtime(to_ms / 1000 + KST))}.jsonl.gz"
+    return StreamingResponse(gen(), media_type="application/gzip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/download/file")

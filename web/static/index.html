@@ -95,7 +95,10 @@
       <button class="btn" onclick="dlTable('range')">거리 (range, 앵커별)</button>
       <button class="btn" onclick="dlTable('alive')">Alive 상태</button>
       <button class="btn" onclick="dlTable('state_event')">상태 변화 이벤트</button></p>
-   <h3>원본 · 엔진 로그 파일</h3>
+   <h3>원본 데이터 — 기간으로 받기</h3>
+   <p class="hint">위 기간(최대 24시간)에 pi01이 앵커 A0에서 받은 원본 줄만 골라 .jsonl.gz 한 파일로 받아요. 각 줄에 4개 앵커까지의 거리가 다 들어 있어요.</p>
+   <p><button class="btn" onclick="dlRaw()">원본 (raw, 기간)</button></p>
+   <h3>원본 · 엔진 로그 파일 (날짜별 전체)</h3>
    <p class="hint">원본 데이터(raw) — 앵커가 USB로 보낸 줄을 Pi가 받은 그대로 저장한 파일 (UTC 날짜별, 지난 날은 .gz 압축). 이 화면에서는 pi01(A0) 파일만 보여요. A1~A3 원본은 각 Pi와 PC 백업 폴더에 있어요.</p>
    <div id="dlFiles" class="dlfiles">불러오는 중…</div>
   </div>
@@ -397,6 +400,12 @@ function dlTable(kind) {
   if (!(t > f)) { alert("기간을 확인해 주세요"); return; }
   if (t - f > 7 * 86400000) { alert("최대 7일까지 받을 수 있어요"); return; }
   location.href = `/api/download/table?kind=${kind}&from=${f}&to=${t}&tag=${encodeURIComponent($("dlTag").value)}`;
+}
+function dlRaw() {
+  const f = new Date($("dlFrom").value).getTime(), t = new Date($("dlTo").value).getTime();
+  if (!(t > f)) { alert("기간을 확인해 주세요"); return; }
+  if (t - f > 86400000) { alert("원본은 한 번에 최대 24시간까지 받을 수 있어요"); return; }
+  location.href = `/api/download/raw?from=${f}&to=${t}`;
 }
 async function openDl() {
   if (!$("dlFrom").value) dlQuick(60);
