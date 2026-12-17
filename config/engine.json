@@ -47,10 +47,10 @@
   "data_dir": "/var/lib/rtls",
   "range_gate": {
     "enabled": true,
-    "base_m": 0.15,
+    "base_m": 0.5,
     "max_speed_mps": 2.0,
-    "reset_after_ms": 1000,
-    "_note": "drop a range that moved more than base + speed*dt since the last accepted one (per tag, per anchor)"
+    "reset_after_ms": 300,
+    "_note": "drop a range that moved more than base + speed*dt since the last accepted one (per tag, per anchor). 2026-12-17 field walk replay: 0.15/1000 -> 0.5/300 raised walking valid 56 -> 88 %, longest gap 1.2 -> 0.4 s, still jitter unchanged (data/fieldtest_20261217/gate_compare.md)"
   },
   "outlier_leave_one_out": {
     "enabled": true,
