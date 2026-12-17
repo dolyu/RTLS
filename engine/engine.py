@@ -262,7 +262,15 @@ class Engine:
         else:
             dist = {a: statistics.median(g["ranges"][a]) * self.cfg["range_scale"] + offs.get(a, self.cfg["range_offset_m"])
                     for a in used}
-            dist = self.range_gate(r, dist, g["ts"])
+            gated = self.range_gate(r, dist, g["ts"])
+            if len(gated) < self.cfg["min_anchors"] <= len(dist) and self.cfg.get("range_gate", {}).get("keep_min_anchors"):
+                # the gate would leave too few anchors: use all ranges and restart the gate from them
+                # (an outlier is then left to leave-one-out and the position filter)
+                for a, v in dist.items():
+                    r.last_range[a] = (v, g["ts"])
+                self.counters["gate_bypass"] = self.counters.get("gate_bypass", 0) + 1
+            else:
+                dist = gated
             used = res["anchors"] = sorted(dist)
             res["n_anchors"] = len(used)
             axyz = [self.anchors[a] for a in used]
