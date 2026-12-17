@@ -81,6 +81,10 @@
   <span class="legend" id="clock"></span>
   <label class="legend">위치 표시 <select id="dispSel" onchange="setDisplay(this.value)">
     <option value="0">실시간 (5 Hz)</option><option value="1000">1초마다</option></select></label>
+  <label class="legend" title="표시 위치에서 이 거리 안의 움직임은 지도/카드에 반영하지 않음 (정지 떨림 숨김)">데드존 <select id="dzSel" onchange="setDeadzone(this.value)">
+    <option value="0">끔</option><option value="0.12">12 cm</option><option value="0.2">20 cm</option></select></label>
+  <label class="legend" title="지도에 그릴 로봇 크기 (태그 = 중심)">로봇 <select id="robotSel" onchange="setRobotSize(this.value)">
+    <option value="0">점</option><option value="0.5">0.5 m</option><option value="1">1 m × 1 m</option></select></label>
   <button id="dlBtn" class="btn" onclick="openDl()">데이터 다운로드</button>
   <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
 </header>
@@ -189,6 +193,8 @@ async function init() {
     trails[tag] = series[tag].filter(p => p.t > srvNow() - TRAIL_MS);
   }
   document.getElementById("dispSel").value = String(displayMs);
+  document.getElementById("dzSel").value = String(deadzoneM);
+  document.getElementById("robotSel").value = String(robotM);
   connect();
   setInterval(syncClock, 10000);
   requestAnimationFrame(draw);
@@ -209,12 +215,21 @@ function applySnapshot(st) {
 let displayMs = +(localStorage.getItem("rtlsDisplayMs") || 0);
 const shownAt = {};
 function setDisplay(v) { displayMs = +v; localStorage.setItem("rtlsDisplayMs", v); for (const k in shownAt) delete shownAt[k]; }
+// deadzone: a new position closer than deadzoneM to the shown one keeps the shown one (hides standstill jitter)
+// robotM: robot drawn as an robotM x robotM square centred on the tag (0 = dot only)
+let deadzoneM = +(localStorage.getItem("rtlsDeadzoneM") ?? 0.12), robotM = +(localStorage.getItem("rtlsRobotM") ?? 1);
+function setDeadzone(v) { deadzoneM = +v; localStorage.setItem("rtlsDeadzoneM", v); }
+function setRobotSize(v) { robotM = +v; localStorage.setItem("rtlsRobotM", v); mapDirty = true; }
 function onState(s) {
   const tag = s.tag_id, prev = robots[tag];
   if (displayMs > 0 && prev && s.pos_ts_ms) {
     if (shownAt[tag] && s.pos_ts_ms - shownAt[tag] < displayMs) {
       s = {...s, x_m: prev.x_m, y_m: prev.y_m, pos_ts_ms: prev.pos_ts_ms};  // hold the shown position
     } else shownAt[tag] = s.pos_ts_ms;
+  }
+  if (deadzoneM > 0 && prev && prev.x_m != null && s.x_m != null && s.pos_valid
+      && Math.hypot(s.x_m - prev.x_m, s.y_m - prev.y_m) < deadzoneM) {
+    s = {...s, x_m: prev.x_m, y_m: prev.y_m};  // keep pos_ts_ms: the position is still fresh
   }
   robots[tag] = s;
   mapDirty = true;
@@ -247,6 +262,26 @@ function fit(canvas) {
   const ctx = canvas.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0); return [ctx, r.width, r.height];
 }
 let mapDirty = true;
+// screen interpolation: the drawn marker glides toward the latest position (time constant ANIM_TAU_MS)
+// instead of jumping; a gap > ANIM_SNAP_M (re-acquire, layout change) snaps.
+const ANIM_TAU_MS = 120, ANIM_SNAP_M = 3, anim = {};
+let animLast = 0, animMoving = false;
+function animPos(tag, x, y, now) {
+  const a = anim[tag], dt = Math.min(now - animLast, 200);
+  if (!a || Math.hypot(x - a.x, y - a.y) > ANIM_SNAP_M) return (anim[tag] = {x, y});
+  const k = 1 - Math.exp(-dt / ANIM_TAU_MS);
+  a.x += (x - a.x) * k; a.y += (y - a.y) * k;
+  if (Math.hypot(x - a.x, y - a.y) > 0.005) animMoving = true; else { a.x = x; a.y = y; }
+  return a;
+}
+// 1-sigma-ish position uncertainty for the halo: residual and anchor count from the engine quality block
+function uncertaintyM(q) {
+  if (!q || q.residual_m == null) return null;
+  let u = Math.max(0.1, 1.5 * q.residual_m);
+  if ((q.n_anchors ?? 0) < 4) u = Math.max(u, 0.4);
+  if (q.grade !== "good") u = Math.max(u, 0.25);
+  return Math.min(u, 3);
+}
 function drawMap() {
   const [ctx, W, H] = fit(document.getElementById("map"));
   ctx.clearRect(0, 0, W, H);
@@ -286,11 +321,22 @@ function drawMap() {
     ctx.strokeStyle = color(tag) + "55"; ctx.lineWidth = 2; ctx.beginPath();
     trails[tag].forEach((p, i) => i ? ctx.lineTo(px(p.x), py(p.y)) : ctx.moveTo(px(p.x), py(p.y))); ctx.stroke();
   }
-  const placed = [];
+  const placed = [], tnow = performance.now();
+  animMoving = false;
   for (const [tag, r] of Object.entries(robots).sort()) {
     if (r.x_m == null) continue;
-    const fresh = r.pos_valid && !r.pos_stale, X = px(r.x_m), Y = py(r.y_m);
+    const fresh = r.pos_valid && !r.pos_stale, ap = animPos(tag, r.x_m, r.y_m, tnow), X = px(ap.x), Y = py(ap.y);
     ctx.globalAlpha = fresh ? 1 : 0.35;
+    const u = fresh ? uncertaintyM(r.quality) : null;
+    if (u != null && (r.quality || {}).grade !== "good") {  // poor fix: show where it could be, not a confident dot
+      ctx.fillStyle = color(tag) + "22"; ctx.strokeStyle = color(tag) + "88"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(X, Y, u * s, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (robotM > 0) {
+      const h = robotM * s / 2;
+      ctx.fillStyle = color(tag) + "33"; ctx.strokeStyle = color(tag); ctx.lineWidth = 2;
+      ctx.fillRect(X - h, Y - h, 2 * h, 2 * h); ctx.strokeRect(X - h, Y - h, 2 * h, 2 * h);
+    }
     ctx.fillStyle = color(tag);
     ctx.beginPath(); ctx.arc(X, Y, 9, 0, 2 * Math.PI); ctx.fill();
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
@@ -309,6 +355,8 @@ function drawMap() {
     ctx.fillStyle = color(tag); ctx.fillText(text, lx, ly + 12);
     ctx.globalAlpha = 1;
   }
+  animLast = tnow;
+  if (animMoving) mapDirty = true;  // keep drawing until the markers settle
 }
 function drawChart() {
   const [ctx, W, H] = fit(document.getElementById("chart"));
@@ -379,11 +427,11 @@ function drawPanel() {
   }).join(""));
   document.getElementById("clock").textContent = new Date(now).toLocaleTimeString("ko-KR");
 }
-// Render budget: map <= 10 fps and only when something changed, panel 2 fps, chart 1 fps.
+// Render budget: map <= 10 fps (30 fps while a marker is gliding) and only when something changed, panel 2 fps, chart 1 fps.
 let lastPanel = 0, lastChart = 0, lastMap = 0, lastForce = 0;
 function draw(ts) {
   if (ts - lastForce > 500) { mapDirty = true; lastForce = ts; }  // stale fading needs a slow refresh
-  if (mapDirty && ts - lastMap >= 100) { drawMap(); mapDirty = false; lastMap = ts; }
+  if (mapDirty && ts - lastMap >= (animMoving ? 33 : 100)) { mapDirty = false; drawMap(); lastMap = ts; }
   if (ts - lastPanel >= 500) { drawPanel(); lastPanel = ts; }
   if (ts - lastChart >= 1000) { drawChart(); lastChart = ts; }
   requestAnimationFrame(draw);
