@@ -31,7 +31,7 @@
   "default_tag_height": 1.0,
   "range_scale": 1.0,
   "range_offset_m": -0.6,
-  "range_offset_m_by_anchor": {},
+  "range_offset_m_by_anchor": {"A3": -1.4},
   "_offset_note": "common -0.6 m: best of tested options on 4 points (mean 9.5 cm). Per-anchor offsets were worse (direction-dependent bias).",
   "range_min_m": 0.05,
   "range_max_m": 30.0,
