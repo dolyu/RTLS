@@ -64,9 +64,10 @@ if (-not $CheckOnly) {
             Write-Host ("{0,-14} set to {1} ({2})" -f $h, $r.Sent, $r.Out)
         } catch { Write-Warning "$h : $_" }
     }
-    # fake-hwclock: save now so a reboot resumes from about this time instead of the old one
+    # Save now so a reboot resumes from about this time instead of the old one: systemd starts the
+    # clock from the mtime of /var/lib/systemd/timesync/clock (see tools/clock/), fake-hwclock if present.
     foreach ($h in $Hosts) {
-        & ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$User@$h" "command -v fake-hwclock >/dev/null && sudo fake-hwclock save; true" 2>$null
+        & ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$User@$h" "sudo mkdir -p /var/lib/systemd/timesync && sudo touch /var/lib/systemd/timesync/clock; command -v fake-hwclock >/dev/null && sudo fake-hwclock save; true" 2>$null
     }
 }
 
