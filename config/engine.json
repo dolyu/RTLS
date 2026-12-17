@@ -60,9 +60,11 @@
   },
   "position_filter": {
     "enabled": true,
+    "type": "kalman",
+    "kalman": {"q_accel": 0.5, "meas_sd_m": 0.10, "gate_sigma": 3.0, "reset_after_ms": 1000},
     "median_n": 5,
     "window_ms": 500,
-    "_note": "published/stored x_m,y_m = median of last 5 raw positions (~0.2 s at 25 Hz); raw kept in x_raw_m,y_raw_m"
+    "_note": "published/stored x_m,y_m = filtered position; raw kept in x_raw_m,y_raw_m. type kalman: 2D constant-velocity (2026-12-17 walk replay: half the jumps of median5, 50 ms lag); type median: median of last median_n within window_ms"
   },
   "publish_state_on_solve": false,
   "_state_note": "robot/<R>/state published at state_publish_hz (5 Hz) with pos_hz; true = also on every solve (25 Hz x tags)",

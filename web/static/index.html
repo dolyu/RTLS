@@ -79,6 +79,8 @@
   <h1>CROIS RTLS 관제</h1>
   <span id="conn">연결 중…</span>
   <span class="legend" id="clock"></span>
+  <label class="legend">위치 표시 <select id="dispSel" onchange="setDisplay(this.value)">
+    <option value="0">실시간 (5 Hz)</option><option value="1000">1초마다</option></select></label>
   <button id="dlBtn" class="btn" onclick="openDl()">데이터 다운로드</button>
   <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
 </header>
@@ -186,6 +188,7 @@ async function init() {
     series[tag] = []; pts.forEach(p => pushSeries(tag, p));
     trails[tag] = series[tag].filter(p => p.t > srvNow() - TRAIL_MS);
   }
+  document.getElementById("dispSel").value = String(displayMs);
   connect();
   setInterval(syncClock, 10000);
   requestAnimationFrame(draw);
@@ -201,8 +204,18 @@ function applySnapshot(st) {
   Object.assign(anchorRx, st.anchor_rx || {});
   Object.assign(gateways, st.gateways || {});
 }
+// display period: 0 = every state (5 Hz); 1000 = position on the map/cards changes once a second
+// (latest filtered engine position at that moment; status, quality and Alive still update live)
+let displayMs = +(localStorage.getItem("rtlsDisplayMs") || 0);
+const shownAt = {};
+function setDisplay(v) { displayMs = +v; localStorage.setItem("rtlsDisplayMs", v); for (const k in shownAt) delete shownAt[k]; }
 function onState(s) {
   const tag = s.tag_id, prev = robots[tag];
+  if (displayMs > 0 && prev && s.pos_ts_ms) {
+    if (shownAt[tag] && s.pos_ts_ms - shownAt[tag] < displayMs) {
+      s = {...s, x_m: prev.x_m, y_m: prev.y_m, pos_ts_ms: prev.pos_ts_ms};  // hold the shown position
+    } else shownAt[tag] = s.pos_ts_ms;
+  }
   robots[tag] = s;
   mapDirty = true;
   if (s.pos_valid && s.pos_ts_ms && (!prev || prev.pos_ts_ms !== s.pos_ts_ms)) {

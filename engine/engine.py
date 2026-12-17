@@ -24,6 +24,7 @@ Storage (single writer): <data_dir>/jsonl/YYYYMMDD_<kind>.jsonl and rtls.sqlite 
 import json
 import collections
 import logging
+import math
 import os
 import queue
 import signal
@@ -158,6 +159,7 @@ class Robot:
         self.last_range = {}  # anchor -> (range_m after offset, ts_ms) accepted by the range gate
         self.raw_hist = collections.deque(maxlen=15)  # (ts_ms, x, y) unfiltered valid positions
         self.z_hist = collections.deque(maxlen=15)  # (ts_ms, z) unfiltered valid heights (solve_mode 3d)
+        self.kf = None  # Kalman state for position_filter type kalman
         self.valid_times = collections.deque(maxlen=400)  # ts of valid positions, for pos_hz
         self.alive_state = None
         self.grade = None
@@ -358,14 +360,57 @@ class Engine:
         return out
 
     def smooth(self, r, ts, x, y):
-        """Median of the last N unfiltered valid positions within window_ms (config position_filter)."""
+        """Filtered position from the unfiltered valid ones (config position_filter).
+        type "kalman" (default): 2D constant-velocity Kalman per axis, see kalman_xy.
+        type "median": median of the last median_n positions within window_ms."""
         fc = self.cfg.get("position_filter", {})
         r.raw_hist.append((ts, x, y))
+        if not fc.get("enabled"):
+            return x, y
+        if fc.get("type", "kalman") == "kalman":
+            return self.kalman_xy(r, ts, x, y, fc.get("kalman", {}))
         n = fc.get("median_n", 0)
-        if not fc.get("enabled") or n <= 1:
+        if n <= 1:
             return x, y
         pts = [p for p in list(r.raw_hist)[-n:] if ts - p[0] <= fc.get("window_ms", 500)]
         return statistics.median(p[1] for p in pts), statistics.median(p[2] for p in pts)
+
+    @staticmethod
+    def kalman_xy(r, ts, x, y, kc):
+        """Constant-velocity Kalman filter, x and y independent (state: position, velocity).
+        q_accel: acceleration noise variance (m/s^2)^2; meas_sd_m: position noise of one fix;
+        gate_sigma: an innovation larger than this many sigma is clipped to it (multipath jumps);
+        reset_after_ms: no valid fix for this long -> restart at the new fix.
+        2026-12-17 field walk replay (data/fieldtest_20261217/kalman_compare): q 0.5, sd 0.10 m
+        halved the jumps of median5 while moving (164 -> 86 / 637) with 50 ms instead of 150 ms lag."""
+        q = kc.get("q_accel", 0.5)
+        rr = kc.get("meas_sd_m", 0.10) ** 2
+        gate = kc.get("gate_sigma", 3.0)
+        k = r.kf
+        if k is None or ts - k["ts"] > kc.get("reset_after_ms", 1000):
+            r.kf = {"ts": ts, "ax": [x, 0.0, [[rr, 0.0], [0.0, 1.0]]], "ay": [y, 0.0, [[rr, 0.0], [0.0, 1.0]]]}
+            return x, y
+        # rx_ts_ms is the serial read time: lines of one burst can be 0-1 ms apart or out of order
+        dt = max(ts - k["ts"], 1) / 1000.0
+        k["ts"] = max(ts, k["ts"])
+        out = []
+        for key, z in (("ax", x), ("ay", y)):
+            p, v, m = k[key]
+            p += v * dt
+            m = [[m[0][0] + dt * (m[1][0] + m[0][1]) + dt * dt * m[1][1] + q * dt ** 4 / 4, m[0][1] + dt * m[1][1] + q * dt ** 3 / 2],
+                 [m[1][0] + dt * m[1][1] + q * dt ** 3 / 2, m[1][1] + q * dt * dt]]
+            s = m[0][0] + rr
+            inn = z - p
+            lim = gate * math.sqrt(s)
+            if abs(inn) > lim:
+                inn = math.copysign(lim, inn)
+            k0, k1 = m[0][0] / s, m[1][0] / s
+            p += k0 * inn
+            v += k1 * inn
+            m = [[(1 - k0) * m[0][0], (1 - k0) * m[0][1]], [m[1][0] - k1 * m[0][0], m[1][1] - k1 * m[0][1]]]
+            k[key] = [p, v, m]
+            out.append(p)
+        return out[0], out[1]
 
     # ---- state -------------------------------------------------------------
     def grade(self, r):
