@@ -1,0 +1,9 @@
+[Unit]
+Description=Save the time every minute for the next boot (fake-hwclock replacement, no package needed)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
