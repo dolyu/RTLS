@@ -313,7 +313,7 @@ function drawMap() {
   ctx.save(); ctx.fillStyle = "rgba(120,128,140,0.10)"; ctx.beginPath(); ctx.rect(px(x0), py(y1), (x1 - x0) * s, (y1 - y0) * s);
   order.forEach((k, i) => { const a = anchors[k]; i ? ctx.lineTo(px(a[0]), py(a[1])) : ctx.moveTo(px(a[0]), py(a[1])); });
   ctx.closePath(); ctx.fill("evenodd"); ctx.restore();
-  ctx.fillStyle = "#8a92a0"; ctx.font = "11px system-ui"; ctx.fillText("앵커 밖: 정확도 낮음", px(x0) + 6, py(y1) + 14);
+  ctx.fillStyle = "#8a92a0"; ctx.font = "11px system-ui"; ctx.fillText("앵커 밖", px(x0) + 6, py(y1) + 14);
   ctx.strokeStyle = "#c3c9d3"; ctx.setLineDash([4, 4]); ctx.beginPath();
   order.forEach((k, i) => { const a = anchors[k]; i ? ctx.lineTo(px(a[0]), py(a[1])) : ctx.moveTo(px(a[0]), py(a[1])); });
   ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
