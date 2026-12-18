@@ -85,6 +85,8 @@
     <option value="0">끔</option><option value="0.12">12 cm</option><option value="0.2">20 cm</option></select></label>
   <label class="legend" title="지도에 그릴 로봇 크기 (태그 = 중심)">로봇 <select id="robotSel" onchange="setRobotSize(this.value)">
     <option value="0">점</option><option value="0.5">0.5 m</option><option value="1">1 m × 1 m</option></select></label>
+  <label class="legend" title="지도에 앵커 사각형 바깥을 사방으로 얼마나 더 보일지 (바깥은 회색)">앵커 밖 <select id="marginSel" onchange="setMapMargin(this.value)">
+    <option value="0.3">0.3 m</option><option value="1">1 m</option><option value="3">3 m</option><option value="5">5 m</option><option value="10">10 m</option><option value="20">20 m</option><option value="50">50 m</option></select></label>
   <button id="dlBtn" class="btn" onclick="openDl()">데이터 다운로드</button>
   <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
 </header>
@@ -195,6 +197,7 @@ async function init() {
   document.getElementById("dispSel").value = String(displayMs);
   document.getElementById("dzSel").value = String(deadzoneM);
   document.getElementById("robotSel").value = String(robotM);
+  document.getElementById("marginSel").value = String(mapMarginM);
   connect();
   setInterval(syncClock, 10000);
   requestAnimationFrame(draw);
@@ -266,7 +269,9 @@ let mapDirty = true;
 // instead of jumping; a gap > ANIM_SNAP_M (re-acquire, layout change) snaps.
 const is3d = () => Object.values(robots).some(r => r.solve_mode === "3d");
 const zText = r => r.solve_mode !== "3d" ? "" : (r.z_valid && r.z_m != null ? ` · Z ${r.z_m.toFixed(2)} m` : " · 2D");
-const MAP_MARGIN_M = 10;  // map shows the anchor box plus this many metres on every side (outside area shaded)
+// map shows the anchor box plus this many metres on every side (outside area shaded); header "앵커 밖", kept per browser
+let mapMarginM = (() => { try { return +(localStorage.getItem("rtlsMapMarginM") ?? 10) || 10; } catch { return 10; } })();
+function setMapMargin(v) { mapMarginM = +v; try { localStorage.setItem("rtlsMapMarginM", v); } catch {} mapDirty = true; }
 const ANIM_TAU_MS = 120, ANIM_SNAP_M = 3, anim = {};
 let animLast = 0, animMoving = false;
 function animPos(tag, x, y, now) {
@@ -290,9 +295,9 @@ function drawMap() {
   ctx.clearRect(0, 0, W, H);
   const xs = Object.values(anchors).map(a => a[0]), ys = Object.values(anchors).map(a => a[1]);
   if (!xs.length) return;
-  // view = anchor box + MAP_MARGIN_M on every side (outside the anchors is shown, shaded: accuracy is low there)
+  // view = anchor box + mapMarginM on every side (outside the anchors is shown, shaded: accuracy is low there)
   const ax0 = Math.min(...xs), ax1 = Math.max(...xs), ay0 = Math.min(...ys), ay1 = Math.max(...ys);
-  const ex = Math.max(MAP_MARGIN_M, 0.3), ey = Math.max(MAP_MARGIN_M, 0.3);
+  const ex = Math.max(mapMarginM, 0.3), ey = Math.max(mapMarginM, 0.3);
   const x0 = ax0 - ex, x1 = ax1 + ex, y0 = ay0 - ey, y1 = ay1 + ey;
   const outside = (x, y) => x < ax0 || x > ax1 || y < ay0 || y > ay1;
   const m = 36, s = Math.min((W - 2 * m) / (x1 - x0), (H - 2 * m) / (y1 - y0));
