@@ -241,3 +241,19 @@ def test_outside_speed_limit_and_adaptive(eng):
             eng.smooth(rr, t + 40 * i, 0.75, 0.75, quality=(0.05, 1.0))
         res.append(eng.smooth(rr, t + 400, 1.0, 0.75, quality=q)[0] - 0.75)
     assert res[1] < res[0] / 2
+
+
+def test_debug_stages_in_state(eng):
+    """debug_stages on: state carries the fix at each stage (raw, robust, kalman, filtered, final); published x/y unchanged."""
+    import json
+    eng.cfg["debug_stages"] = {"enabled": True}
+    _solve_once(eng, (0.5, 0.9, 1.0))
+    eng.publish_state(eng.robots["R0"])
+    msg = json.loads(eng.client.msgs[-1][1])
+    st = msg["stages"]
+    assert set(st) == {"raw", "robust", "kalman", "filtered", "final"}
+    assert st["final"] == [msg["x_m"], msg["y_m"]]
+    assert abs(st["raw"][0] - 0.5) < 0.05 and abs(st["raw"][1] - 0.9) < 0.05
+    eng.cfg["debug_stages"] = {"enabled": False}
+    eng.publish_state(eng.robots["R0"])
+    assert "stages" not in json.loads(eng.client.msgs[-1][1])

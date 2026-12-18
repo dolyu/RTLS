@@ -31,6 +31,7 @@ import signal
 import sqlite3
 import statistics
 import sys
+import types
 import threading
 import time
 from datetime import datetime, timezone
@@ -171,6 +172,8 @@ class Robot:
         self.raw_hist = collections.deque(maxlen=15)  # (ts_ms, x, y) unfiltered valid positions
         self.z_hist = collections.deque(maxlen=15)  # (ts_ms, z) unfiltered valid heights (solve_mode 3d)
         self.kf = None  # Kalman state for position_filter type kalman
+        self.stages = None  # debug_stages: {stage: [x, y]} of the last valid fix
+        self.stage_kf = types.SimpleNamespace(kf=None)  # debug_stages: plain Kalman (no adaptive / speed limit) state
         self.valid_times = collections.deque(maxlen=400)  # ts of valid positions, for pos_hz
         self.out_hist = collections.deque(maxlen=200)  # (ts, x_raw, y_raw, residual, n_anchors, x, y, z or None) valid fixes, for output_median
         self.alive_state = None
@@ -274,6 +277,7 @@ class Engine:
         else:
             dist = {a: statistics.median(g["ranges"][a]) * self.cfg["range_scale"] + offs.get(a, self.cfg["range_offset_m"])
                     for a in used}
+            dist_all = dict(dist)  # debug_stages "raw": every range, no gate / Huber / leave-one-out
             gated = self.range_gate(r, dist, g["ts"])
             if len(gated) < self.cfg["min_anchors"] <= len(dist) and self.cfg.get("range_gate", {}).get("keep_min_anchors"):
                 # the gate would leave too few anchors: use all ranges and restart the gate from them
@@ -320,6 +324,8 @@ class Engine:
                 if rms <= self.cfg["max_residual_m"]:
                     res["pos_valid"] = True
                     fx, fy = self.smooth(r, g["ts"], float(xy[0]), float(xy[1]), quality=(rms, hdop_xy(axyz, xy, z)))
+                    if (self.cfg.get("debug_stages") or {}).get("enabled"):
+                        self.debug_stages(r, g["ts"], dist_all, z, xy, (fx, fy))
                     res.update(x_m=round(fx, 3), y_m=round(fy, 3))
                     if zr is not None:
                         res.update(z_raw_m=round(zr, 3), z_m=round(self.smooth_z(r, g["ts"], zr), 3), z_valid=True)
@@ -411,6 +417,21 @@ class Engine:
             return x, y
         pts = [p for p in list(r.raw_hist)[-n:] if ts - p[0] <= fc.get("window_ms", 500)]
         return statistics.median(p[1] for p in pts), statistics.median(p[2] for p in pts)
+
+    def debug_stages(self, r, ts, dist_all, z, xy, fxy):
+        """config debug_stages {enabled}: the same fix at each processing stage, sent in state.stages for the dashboard's
+        filter comparison (the published position is unchanged): raw = plain least squares of every range (no range gate,
+        Huber, leave-one-out); robust = the solve the engine uses (gate + Huber/LOO as configured); kalman = plain Kalman
+        of robust; filtered = position_filter output (adaptive Kalman + outside speed limit when on); final = published (+ output_median)."""
+        try:
+            ids = sorted(a for a in dist_all if a in self.anchors)
+            raw, _ = solve_xy([self.anchors[a] for a in ids], [dist_all[a] for a in ids], z, x0=(float(xy[0]), float(xy[1])))
+            kc = {k: v for k, v in (self.cfg.get("position_filter", {}).get("kalman") or {}).items() if k != "adaptive"}
+            kx, ky = self.kalman_xy(r.stage_kf, ts, float(xy[0]), float(xy[1]), kc)
+            r.stages = {"raw": [round(float(raw[0]), 3), round(float(raw[1]), 3)], "robust": [round(float(xy[0]), 3), round(float(xy[1]), 3)],
+                        "kalman": [round(kx, 3), round(ky, 3)], "filtered": [round(fxy[0], 3), round(fxy[1], 3)]}
+        except Exception as e:  # debug output must never stop the solve
+            log.warning("debug_stages: %s", e)
 
     def outside_limit(self, r, ts, x, y, sc):
         prev, r.lim_prev = getattr(r, "lim_prev", None), None
@@ -537,6 +558,8 @@ class Engine:
                 "status": r.status,
                 "pos_hz": round(sum(1 for v in r.valid_times if v > t - 5000) / 5, 1),
             }
+            if (self.cfg.get("debug_stages") or {}).get("enabled") and r.stages:
+                msg["stages"] = {**r.stages, "final": [msg["x_m"], msg["y_m"]]}
             events = []
             if st != r.alive_state:
                 events.append({"ts_ms": t, "tag_id": r.tag_id, "field": "alive_state", "old": r.alive_state, "new": st})

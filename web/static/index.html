@@ -58,6 +58,7 @@
     #chart { flex:none; height:220px; }
   }
 .chip .src{font-size:11px;opacity:.75;margin-top:2px;font-variant-numeric:tabular-nums}
+.fcbox{width:430px!important}.fcbox label{justify-content:flex-start!important}.fcbox table td,.fcbox table th{font-size:12px;padding:2px 4px}.fcsw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 .mgwrap{position:relative}.mgbox{position:absolute;right:0;top:110%;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:6px;width:230px;box-shadow:0 6px 20px rgba(0,0,0,.15)}.mgbox[hidden]{display:none}.mgbox label{display:flex;justify-content:space-between;align-items:center;gap:6px}.mgbox input{width:70px;font:inherit;padding:2px 4px}
 .btn{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
 .btn.pri{background:#2b6cb0;color:#fff;border-color:#2b6cb0}.btn:disabled{opacity:.45;cursor:default}
@@ -88,6 +89,11 @@
     <option value="0">끔</option><option value="0.12">12 cm</option><option value="0.2">20 cm</option></select></label>
   <label class="legend" title="지도에 그릴 로봇 크기 (태그 = 중심)">로봇 <select id="robotSel" onchange="setRobotSize(this.value)">
     <option value="0">점</option><option value="0.5">0.5 m</option><option value="1">1 m × 1 m</option></select></label>
+  <span class="legend mgwrap"><button id="fcBtn" class="btn" onclick="toggleFc()" title="같은 거리 입력을 필터 단계별로 계산한 위치를 지도에 겹쳐 보기 (엔진 debug_stages)">필터 비교</button>
+    <span id="fcBox" class="mgbox fcbox" hidden>
+      <span id="fcChecks"></span>
+      <table><thead><tr><th>단계</th><th>현재 x, y</th><th>10초 흔들림</th><th>1초 최대 이동</th></tr></thead><tbody id="fcTable"></tbody></table>
+      <span class="hint">같은 측정에서 단계별 위치예요. 점 + 최근 10초 궤적. 데드존은 적용 안 함. 엔진 출력(최종)은 그대로예요.</span></span></span>
   <span class="legend mgwrap"><button id="marginBtn" class="btn" onclick="toggleMargin()" title="지도에 앵커 사각형 바깥을 방향별로 얼마나 더 보일지 (바깥은 회색)">앵커 밖 여백</button>
     <span id="marginBox" class="mgbox" hidden>
       <label>왼쪽 (−X) <input id="mg_l" type="number" min="0" max="200" step="0.5"> m</label>
@@ -233,9 +239,43 @@ function setDisplay(v) { displayMs = +v; localStorage.setItem("rtlsDisplayMs", v
 // robotM: robot drawn as an robotM x robotM square centred on the tag (0 = dot only)
 let deadzoneM = +(localStorage.getItem("rtlsDeadzoneM") ?? 0.12), robotM = +(localStorage.getItem("rtlsRobotM") ?? 1);
 function setDeadzone(v) { deadzoneM = +v; localStorage.setItem("rtlsDeadzoneM", v); }
+// ---- filter comparison: engine debug_stages (state.stages) per stage, toggled in the header panel, kept per browser
+const STAGES = [{k: "raw", n: "원시 (필터 없음)", c: "#e45756"}, {k: "robust", n: "+ 거리 게이트·Huber", c: "#f58518"},
+  {k: "kalman", n: "+ 칼만", c: "#54a24b"}, {k: "filtered", n: "+ 적응형·밖 속도상한", c: "#4c78a8"}, {k: "final", n: "최종 (1초 중앙값, 지금 출력)", c: "#1d2330"}];
+const stageTr = {};
+let fcOn = new Set((() => { try { return JSON.parse(localStorage.getItem("rtlsFcOn") || "null"); } catch {} return null; })() || ["raw", "final"]);
+function toggleFc() { const b = document.getElementById("fcBox"); b.hidden = !b.hidden; drawFcTable(); }
+function setFc(k, on) { on ? fcOn.add(k) : fcOn.delete(k); try { localStorage.setItem("rtlsFcOn", JSON.stringify([...fcOn])); } catch {} mapDirty = true; }
+document.getElementById("fcChecks").innerHTML = STAGES.map(S =>
+  `<label><span><input type="checkbox" ${fcOn.has(S.k) ? "checked" : ""} onchange="setFc('${S.k}', this.checked)"> <span class="fcsw" style="background:${S.c}"></span>${S.n}</span></label>`).join("");
+function drawFcTable() {
+  const box = document.getElementById("fcBox"); if (box.hidden) return;
+  const rows = [];
+  for (const [tag, st] of Object.entries(stageTr).sort()) {
+    for (const S of STAGES) {
+      const a = st[S.k] || []; if (!a.length) continue;
+      const q = a[a.length - 1], mx = a.reduce((s, p) => s + p.x, 0) / a.length, my = a.reduce((s, p) => s + p.y, 0) / a.length;
+      const sd = Math.sqrt(a.reduce((s, p) => s + (p.x - mx) ** 2 + (p.y - my) ** 2, 0) / a.length);
+      let mv = 0, j = 0;
+      for (let i = 0; i < a.length; i++) { while (a[i].t - a[j].t > 1000) j++; mv = Math.max(mv, Math.hypot(a[i].x - a[j].x, a[i].y - a[j].y)); }
+      rows.push(`<tr><td><span class="fcsw" style="background:${S.c}"></span>${tag} ${S.n}</td><td>${q.x.toFixed(2)}, ${q.y.toFixed(2)}</td><td>${(100 * sd).toFixed(1)} cm</td><td>${(100 * mv).toFixed(0)} cm</td></tr>`);
+    }
+  }
+  document.getElementById("fcTable").innerHTML = rows.join("") || `<tr><td colspan="4">단계 데이터 없음 (엔진 debug_stages 꺼짐 또는 위치 없음)</td></tr>`;
+}
+setInterval(drawFcTable, 1000);
 function setRobotSize(v) { robotM = +v; localStorage.setItem("rtlsRobotM", v); mapDirty = true; }
 function onState(s) {
   const tag = s.tag_id, prev = robots[tag];
+  if (s.stages && s.pos_valid) {
+    const st = (stageTr[tag] = stageTr[tag] || {});
+    for (const [k, v] of Object.entries(s.stages)) {
+      if (!v || v[0] == null) continue;
+      const a = (st[k] = st[k] || []);
+      if (!a.length || a[a.length - 1].t !== s.ts_ms) a.push({t: s.ts_ms, x: v[0], y: v[1]});
+      while (a.length && a[0].t < s.ts_ms - 10000) a.shift();
+    }
+  }
   if (displayMs > 0 && prev && s.pos_ts_ms) {
     if (shownAt[tag] && s.pos_ts_ms - shownAt[tag] < displayMs) {
       s = {...s, x_m: prev.x_m, y_m: prev.y_m, pos_ts_ms: prev.pos_ts_ms};  // hold the shown position
@@ -363,6 +403,18 @@ function drawMap() {
     while (tr.length && tr[0].t <= now - TRAIL_MS) tr.shift();
     ctx.strokeStyle = color(tag) + "55"; ctx.lineWidth = 2; ctx.beginPath();
     trails[tag].forEach((p, i) => i ? ctx.lineTo(px(p.x), py(p.y)) : ctx.moveTo(px(p.x), py(p.y))); ctx.stroke();
+  }
+  for (const [tag, st] of Object.entries(stageTr)) {   // filter comparison overlay (header '필터 비교')
+    if (hidden.has(tag)) continue;
+    for (const S of STAGES) {
+      if (!fcOn.has(S.k) || !st[S.k] || !st[S.k].length) continue;
+      const a = st[S.k];
+      ctx.strokeStyle = S.c + "aa"; ctx.lineWidth = 1.5; ctx.setLineDash(S.k === "raw" ? [2, 3] : []); ctx.beginPath();
+      a.forEach((p, i) => i ? ctx.lineTo(px(p.x), py(p.y)) : ctx.moveTo(px(p.x), py(p.y))); ctx.stroke(); ctx.setLineDash([]);
+      const q = a[a.length - 1];
+      ctx.fillStyle = S.c; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(px(q.x), py(q.y), 5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    }
   }
   const placed = [], tnow = performance.now();
   animMoving = false;
