@@ -161,6 +161,7 @@ class Robot:
         self.z_hist = collections.deque(maxlen=15)  # (ts_ms, z) unfiltered valid heights (solve_mode 3d)
         self.kf = None  # Kalman state for position_filter type kalman
         self.valid_times = collections.deque(maxlen=400)  # ts of valid positions, for pos_hz
+        self.out_hist = collections.deque(maxlen=200)  # (ts, x_raw, y_raw, residual, n_anchors, x, y) valid fixes, for output_median
         self.alive_state = None
         self.grade = None
 
@@ -319,6 +320,7 @@ class Engine:
                 r.last_valid = res
         if res["pos_valid"]:
             r.valid_times.append(res["ts_ms"])
+            r.out_hist.append((res["ts_ms"], res["x_raw_m"], res["y_raw_m"], res["residual_m"], res["n_anchors"], res["x_m"], res["y_m"]))
         self.out.put(("pos", res))
         if self.cfg.get("publish_state_on_solve", False):
             self.publish_state(r)
@@ -421,10 +423,29 @@ class Engine:
         return out[0], out[1]
 
     # ---- state -------------------------------------------------------------
-    def grade(self, r):
+    def output_median(self, r, t):
+        """config output_median {enabled, window_ms, source raw|filtered}: published position = median of the valid (gated, leave-one-out,
+        unfiltered) fixes of the last window_ms, quality from their median residual / anchor count. Use with a low
+        state_publish_hz (1) when ~0.5 s lag is fine: 2026-12-18 home replay, still tag with one jumpy anchor:
+        moves > 10 cm per update 13 / 30 s (kalman, 5 Hz) -> 0 (median 1 s, 1 Hz). None = off or no fix in the window."""
+        oc = self.cfg.get("output_median") or {}
+        if not oc.get("enabled"):
+            return None
+        pts = [p for p in r.out_hist if t - p[0] <= oc.get("window_ms", 1000)]
+        if not pts:
+            return None
+        ix = 5 if oc.get("source", "raw") == "filtered" else 1  # raw: gated + leave-one-out fixes; filtered: position_filter output
+        return {"ts_ms": pts[-1][0], "x_m": round(statistics.median(p[ix] for p in pts), 3),
+                "y_m": round(statistics.median(p[ix + 1] for p in pts), 3),
+                "residual_m": round(statistics.median(p[3] for p in pts), 3),
+                "n_anchors": int(statistics.median_low(p[4] for p in pts)), "n_fixes": len(pts)}
+
+    def grade(self, r, om=None):
         p = r.pos
         if p is None or not p["pos_valid"]:
             return "invalid"
+        if om is not None:
+            p = om
         if p["n_anchors"] >= 4 and p["residual_m"] <= self.cfg["good_residual_m"]:
             return "good"
         return "degraded"
@@ -441,10 +462,13 @@ class Engine:
         t = now_ms()
         with self.lock:
             st = self.alive_state(r, t)
-            grade = self.grade(r)
+            om = self.output_median(r, t)
+            grade = self.grade(r, om)
             if st == "OFFLINE":
                 grade = "invalid"
             lv = r.last_valid
+            if om is not None and lv is not None:
+                lv = {**lv, "x_m": om["x_m"], "y_m": om["y_m"]}
             cur_valid = r.pos is not None and r.pos["pos_valid"] and t - r.pos["ts_ms"] <= self.cfg["offline_after_ms"]
             msg = {
                 "tag_id": r.tag_id, "ts_ms": t,
@@ -456,8 +480,8 @@ class Engine:
                 "pos_stale": not (cur_valid and st != "OFFLINE"),
                 "pos_ts_ms": lv["ts_ms"] if lv else None,
                 "alive_state": st,
-                "quality": {"grade": grade, "n_anchors": r.pos["n_anchors"] if r.pos else 0,
-                            "residual_m": r.pos["residual_m"] if r.pos else None,
+                "quality": {"grade": grade, "n_anchors": (om or r.pos)["n_anchors"] if r.pos else 0,
+                            "residual_m": (om or r.pos)["residual_m"] if r.pos else None,
                             "reason": r.pos.get("reason") if r.pos else "no data",
                             "vdop": r.pos.get("vdop") if r.pos else None,
                             "z_reason": r.pos.get("z_reason") if r.pos else None},
