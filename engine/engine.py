@@ -475,8 +475,10 @@ class Engine:
             lv = r.last_valid
             if om is not None and lv is not None:
                 lv = {**lv, "x_m": om["x_m"], "y_m": om["y_m"]}
-                if om.get("z_m") is not None and lv.get("z_valid"):
-                    lv["z_m"] = om["z_m"]
+                # Z = median of the window's 3D fixes, also when the latest fix fell back to 2D (3 anchors for a
+                # moment): 2026-12-18 home, 15 min at 5 Hz: 'Z 없음' blinks 97 -> 0
+                if om.get("z_m") is not None:
+                    lv["z_m"], lv["z_valid"] = om["z_m"], True
             cur_valid = r.pos is not None and r.pos["pos_valid"] and t - r.pos["ts_ms"] <= self.cfg["offline_after_ms"]
             msg = {
                 "tag_id": r.tag_id, "ts_ms": t,

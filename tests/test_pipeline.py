@@ -190,3 +190,25 @@ def test_3d_flat_anchors_fall_back_to_2d(eng):
     eng.cfg["z3d"] = {"min_anchors": 4, "max_vdop": 4.0, "z_min_m": 0.0, "z_max_m": 3.0}
     p = _solve_once(eng, (0.75, 0.75, 1.0))  # anchors and tag all at 1.0 m: height not observable
     assert p["pos_valid"] and not p["z_valid"] and p["z_m"] is None and "vdop" in p.get("z_reason", "")
+
+
+def test_3d_brief_3_anchor_fix_keeps_window_z(eng):
+    """Latest fix is 2D (one anchor missing) but the 1 s window has 3D fixes: published state keeps Z (no 'Z 없음' blink)."""
+    import json
+    import math
+    eng.cfg["solve_mode"] = "3d"
+    eng.cfg["z3d"] = {"min_anchors": 4, "max_vdop": 4.0, "z_min_m": 0.0, "z_max_m": 3.0}
+    eng.cfg["output_median"] = {"enabled": True, "window_ms": 1000, "source": "filtered"}
+    eng.anchors = eng.cfg["anchors"] = {"A0": [0, 0, 2.5], "A1": [1.5, 0, 0.3], "A2": [0, 1.5, 0.3], "A3": [1.5, 1.5, 2.5]}
+    p = _solve_once(eng, (0.5, 0.9, 1.6))
+    assert p["z_valid"]
+    t = eng.clock["t"]
+    rr = {a: math.dist(xyz, (0.5, 0.9, 1.6)) - eng.cfg["range_offset_m"] for a, xyz in eng.anchors.items() if a != "A1"}
+    eng.add_range({"anchor_id": "A0", "tag_id": "R0", "range_seq": 8, "rx_ts_ms": t, "ranges_m": rr})
+    eng.clock["t"] += 150
+    eng.tick()
+    last = [o for k, o in list(eng.out.queue) if k == "pos"][-1]
+    assert last["pos_valid"] and not last["z_valid"]          # the fix itself is 2D
+    eng.publish_state(eng.robots["R0"])
+    msg = json.loads(eng.client.msgs[-1][1])
+    assert msg["z_valid"] and abs(msg["z_m"] - 1.6) < 0.05      # the published state still has Z
