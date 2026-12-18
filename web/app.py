@@ -180,6 +180,33 @@ def index():
     return FileResponse(os.path.join(HERE, "static", "index.html"))
 
 
+VIEW_PATH = os.path.join(DATA_DIR, "view.json")  # dashboard view settings shared by every screen (not read by the engine)
+VIEW_DEFAULT = {"margin_m": {"l": 10.0, "r": 10.0, "t": 10.0, "b": 10.0}}
+
+
+@app.get("/api/view")
+def get_view():
+    try:
+        with open(VIEW_PATH, encoding="utf-8") as f:
+            v = json.load(f)
+    except (OSError, ValueError):
+        v = {}
+    return {**VIEW_DEFAULT, **v}
+
+
+@app.post("/api/view")
+def save_view(body: dict = Body(...)):
+    """{"margin_m": {"l": -X, "r": +X, "t": +Y, "b": -Y}} in metres: how far the map shows beyond the anchor box."""
+    m = body.get("margin_m") or {}
+    v = get_view()
+    v["margin_m"] = {k: num(m.get(k, v["margin_m"][k]), 0, 500, f"여백 {k}") for k in ("l", "r", "t", "b")}
+    tmp = VIEW_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(v, f)
+    os.replace(tmp, VIEW_PATH)
+    return v
+
+
 @app.get("/api/anchors")
 def anchors():
     cfg = load_cfg()

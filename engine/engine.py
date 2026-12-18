@@ -161,7 +161,7 @@ class Robot:
         self.z_hist = collections.deque(maxlen=15)  # (ts_ms, z) unfiltered valid heights (solve_mode 3d)
         self.kf = None  # Kalman state for position_filter type kalman
         self.valid_times = collections.deque(maxlen=400)  # ts of valid positions, for pos_hz
-        self.out_hist = collections.deque(maxlen=200)  # (ts, x_raw, y_raw, residual, n_anchors, x, y) valid fixes, for output_median
+        self.out_hist = collections.deque(maxlen=200)  # (ts, x_raw, y_raw, residual, n_anchors, x, y, z or None) valid fixes, for output_median
         self.alive_state = None
         self.grade = None
 
@@ -323,7 +323,8 @@ class Engine:
                 r.last_valid = res
         if res["pos_valid"]:
             r.valid_times.append(res["ts_ms"])
-            r.out_hist.append((res["ts_ms"], res["x_raw_m"], res["y_raw_m"], res["residual_m"], res["n_anchors"], res["x_m"], res["y_m"]))
+            r.out_hist.append((res["ts_ms"], res["x_raw_m"], res["y_raw_m"], res["residual_m"], res["n_anchors"], res["x_m"], res["y_m"],
+                               res["z_m"] if res.get("z_valid") else None))
         self.out.put(("pos", res))
         if self.cfg.get("publish_state_on_solve", False):
             self.publish_state(r)
@@ -438,7 +439,9 @@ class Engine:
         if not pts:
             return None
         ix = 5 if oc.get("source", "raw") == "filtered" else 1  # raw: gated + leave-one-out fixes; filtered: position_filter output
+        zs = [p[7] for p in pts if len(p) > 7 and p[7] is not None]  # 3D: Z (after smooth_z) gets the same window median
         return {"ts_ms": pts[-1][0], "x_m": round(statistics.median(p[ix] for p in pts), 3),
+                "z_m": round(statistics.median(zs), 3) if zs else None,
                 "y_m": round(statistics.median(p[ix + 1] for p in pts), 3),
                 "residual_m": round(statistics.median(p[3] for p in pts), 3),
                 "n_anchors": int(statistics.median_low(p[4] for p in pts)), "n_fixes": len(pts)}
@@ -472,6 +475,8 @@ class Engine:
             lv = r.last_valid
             if om is not None and lv is not None:
                 lv = {**lv, "x_m": om["x_m"], "y_m": om["y_m"]}
+                if om.get("z_m") is not None and lv.get("z_valid"):
+                    lv["z_m"] = om["z_m"]
             cur_valid = r.pos is not None and r.pos["pos_valid"] and t - r.pos["ts_ms"] <= self.cfg["offline_after_ms"]
             msg = {
                 "tag_id": r.tag_id, "ts_ms": t,

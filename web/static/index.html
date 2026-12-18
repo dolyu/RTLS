@@ -92,7 +92,7 @@
       <label>오른쪽 (+X) <input id="mg_r" type="number" min="0" max="200" step="0.5"> m</label>
       <label>위 (+Y) <input id="mg_t" type="number" min="0" max="200" step="0.5"> m</label>
       <label>아래 (−Y) <input id="mg_b" type="number" min="0" max="200" step="0.5"> m</label>
-      <span class="hint">앵커 사각형 바깥으로 각 방향 몇 m 더 보일지. 이 브라우저에만 저장.</span>
+      <span class="hint">앵커 사각형 바깥으로 각 방향 몇 m 더 보일지. pi01에 저장되어 모든 화면에 같이 적용.</span>
       <button class="btn" onclick="setMargins({l:10,r:10,t:10,b:10})">모두 10 m</button></span></span>
   <button id="dlBtn" class="btn" onclick="openDl()">데이터 다운로드</button>
   <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
@@ -204,7 +204,7 @@ async function init() {
   document.getElementById("dispSel").value = String(displayMs);
   document.getElementById("dzSel").value = String(deadzoneM);
   document.getElementById("robotSel").value = String(robotM);
-  setMargins(mapMargin);
+  setMargins(mapMargin, false); loadView();
   connect();
   setInterval(syncClock, 10000);
   requestAnimationFrame(draw);
@@ -279,10 +279,17 @@ const zText = r => r.solve_mode !== "3d" ? "" : (r.z_valid && r.z_m != null ? ` 
 // map shows the anchor box plus this many metres on every side (outside area shaded); header "앵커 밖", kept per browser
 // per side: l = -X, r = +X, t = +Y (up on the map), b = -Y
 let mapMargin = (() => { try { const m = JSON.parse(localStorage.getItem("rtlsMapMargin") || "null"); if (m && ["l", "r", "t", "b"].every(k => isFinite(m[k]))) return m; } catch {} return {l: 10, r: 10, t: 10, b: 10}; })();
-function setMargins(m) {
+// saved on pi01 (/api/view, shared by every screen); localStorage only as a fallback when the server is unreachable
+let marginTimer = null;
+function setMargins(m, save = true) {
   mapMargin = m; try { localStorage.setItem("rtlsMapMargin", JSON.stringify(m)); } catch {}
-  for (const k of ["l", "r", "t", "b"]) document.getElementById("mg_" + k).value = m[k];
+  for (const k of ["l", "r", "t", "b"]) { const e = document.getElementById("mg_" + k); if (document.activeElement !== e) e.value = m[k]; }
   mapDirty = true;
+  if (save) { clearTimeout(marginTimer); marginTimer = setTimeout(() => fetch("/api/view", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({margin_m: mapMargin})}).catch(() => {}), 400); }
+}
+async function loadView() {
+  try { const v = await (await fetch("/api/view")).json(); if (v.margin_m) setMargins(v.margin_m, false); } catch {}
 }
 function toggleMargin() { const b = document.getElementById("marginBox"); b.hidden = !b.hidden; }
 for (const k of ["l", "r", "t", "b"]) document.getElementById("mg_" + k).addEventListener("input", e => {
