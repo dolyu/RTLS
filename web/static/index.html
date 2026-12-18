@@ -80,7 +80,7 @@
   <span id="conn">연결 중…</span>
   <span class="legend" id="clock"></span>
   <label class="legend">위치 표시 <select id="dispSel" onchange="setDisplay(this.value)">
-    <option value="0">실시간 (5 Hz)</option><option value="1000">1초마다</option></select></label>
+    <option value="0">실시간 (엔진 발행마다)</option><option value="1000">1초마다</option></select></label>
   <label class="legend" title="표시 위치에서 이 거리 안의 움직임은 지도/카드에 반영하지 않음 (정지 떨림 숨김)">데드존 <select id="dzSel" onchange="setDeadzone(this.value)">
     <option value="0">끔</option><option value="0.12">12 cm</option><option value="0.2">20 cm</option></select></label>
   <label class="legend" title="지도에 그릴 로봇 크기 (태그 = 중심)">로봇 <select id="robotSel" onchange="setRobotSize(this.value)">
@@ -164,7 +164,7 @@
       <div class="agrid" id="anc"></div>
     </section>
     <section class="card chartcard">
-      <h2>최근 5분 위치 (위 X, 아래 Y · 5 Hz 표시) <span class="legend" id="chartLegend"></span></h2>
+      <h2>최근 5분 위치 (위 X, 아래 Y) <span class="legend" id="chartLegend"></span></h2>
       <canvas id="chart"></canvas>
     </section>
   </div>
@@ -210,7 +210,7 @@ function applySnapshot(st) {
   Object.assign(anchorRx, st.anchor_rx || {});
   Object.assign(gateways, st.gateways || {});
 }
-// display period: 0 = every state (5 Hz); 1000 = position on the map/cards changes once a second
+// display period: 0 = every state (engine state_publish_hz); 1000 = position on the map/cards changes once a second
 // (latest filtered engine position at that moment; status, quality and Alive still update live)
 let displayMs = +(localStorage.getItem("rtlsDisplayMs") || 0);
 const shownAt = {};
