@@ -5,6 +5,8 @@ Capture (PC, via ssh to pi01; Ctrl+C or --sec to stop):
 Analyse:
   python accuracy.py still still_A.txt --true 2.00,1.50
   python accuracy.py line  move_AB.txt --from 0.5,0.5 --to 3.5,0.5
+  python accuracy.py capture --tag R1 --sec 60 --ranges --out noise_A.txt   (+ raw anchor ranges)
+  python accuracy.py noise noise_A.txt [noise_B.txt ...]                      (no ground truth; side by side)
     (walk the tag slowly along a taped straight line; error = distance from the line,
      plus how far the track starts/ends from the taped end points)
 Uses the engine's published position (rtls/v1/robot/<tag>/state), valid fixes only.
@@ -52,7 +54,8 @@ def plot(path, v, true=None, line=None, r95=None):
 def cmd_capture(a):
     cmd = ("set -a; . /etc/rtls/rtls.env; set +a; "
            f"timeout {a.sec} mosquitto_sub -h 127.0.0.1 -u \"$MQTT_USER\" -P \"$MQTT_PASS\" "
-           f"-F '%U %t %p' -t rtls/v1/robot/{a.tag}/state")
+           f"-F '%U %t %p' -t rtls/v1/robot/{a.tag}/state"
+           + (" -t 'rtls/v1/anchor/+/range'" if a.ranges else ""))
     print(f"capturing {a.tag} for {a.sec}s -> {a.out}")
     with open(a.out, "w", encoding="utf-8") as f:
         subprocess.run(["ssh", "-o", "BatchMode=yes", f"crois@{a.host}", cmd], stdout=f)
@@ -86,12 +89,77 @@ def cmd_line(a):
     plot(a.file.rsplit(".", 1)[0] + "_line.png", v, line=((x0, y0), (x1, y1)))
     print(f"duration {t[-1]:.1f} s, mean speed {abs(along[-1] - along[0]) / max(t[-1], 0.1):.2f} m/s, frame jumps >0.3 m: {jumps}")
 
+def load_ranges(path, tag):
+    """anchor id -> own range_m list (raw, before engine offsets), from rtls/v1/anchor/<A>/range lines."""
+    r = {}
+    for l in open(path, encoding="utf-8"):
+        p = l.rstrip("\n").split(" ", 2)
+        if len(p) < 3 or not p[1].endswith("/range"):
+            continue
+        o = json.loads(p[2])
+        if tag and o.get("tag_id") != tag:
+            continue
+        r.setdefault(o.get("anchor_id"), []).append(o.get("range_m"))
+    return r
+
+def noise_stats(path, tag, thr):
+    out = {}
+    states = load(path, tag)
+    v = [o for o in states if o.get("pos_valid") and not o.get("pos_stale")]
+    out["states"] = len(states)
+    out["valid %"] = 100 * len(v) / max(1, len(states))
+    g = {}
+    for o in states:
+        k = (o.get("quality") or {}).get("grade"); g[k] = g.get(k, 0) + 1
+    out["grades"] = g
+    if len(v) >= 2:
+        for key, xk, yk in (("filt", "x_m", "y_m"), ("raw", "x_raw_m", "y_raw_m")):
+            pts = [(o[xk], o[yk]) for o in v if o.get(xk) is not None and o.get(yk) is not None]
+            if len(pts) < 2:
+                continue
+            mx, my = st.median(p[0] for p in pts), st.median(p[1] for p in pts)
+            out[f"{key} median xy"] = f"{mx:.3f}, {my:.3f}"
+            out[f"{key} sd x/y cm"] = f"{100 * st.pstdev(p[0] for p in pts):.1f} / {100 * st.pstdev(p[1] for p in pts):.1f}"
+            out[f"{key} >{thr*100:.0f}cm from median %"] = 100 * sum(math.hypot(x - mx, y - my) > thr for x, y in pts) / len(pts)
+            out[f"{key} jumps >{thr*100:.0f}cm %"] = 100 * sum(math.hypot(q[0] - p[0], q[1] - p[1]) > thr for p, q in zip(pts, pts[1:])) / (len(pts) - 1)
+    rng = load_ranges(path, tag)
+    for aid in sorted(k for k in rng if k):
+        vals = rng[aid]; ok = [x for x in vals if isinstance(x, (int, float)) and x > 0]
+        if not ok:
+            out[f"{aid} range"] = f"n {len(vals)}, no valid"; continue
+        med = st.median(ok)
+        out[f"{aid} range"] = (f"n {len(vals)}, miss {100 * (len(vals) - len(ok)) / len(vals):.0f}%, mean {st.mean(ok):.3f} m, "
+                               f"sd {100 * st.pstdev(ok):.1f} cm, min/max {min(ok):.2f}/{max(ok):.2f}, >{thr*100:.0f}cm off median {100 * sum(abs(x - med) > thr for x in ok) / len(ok):.1f}%")
+    return out, v
+
+def cmd_noise(a):
+    res = [(f, *noise_stats(f, a.tag, a.thr)) for f in a.files]
+    keys = []
+    for _, o, _ in res:
+        keys += [k for k in o if k not in keys]
+    def fmt(x):
+        return f"{x:.1f}" if isinstance(x, float) else str(x)
+    if len(res) == 1:
+        for k in keys: print(f"{k:28s} {fmt(res[0][1].get(k, '-'))}")
+    else:
+        for f, o, _ in res:
+            print(f"== {f}")
+            for k in keys: print(f"  {k:28s} {fmt(o.get(k, '-'))}")
+    for f, _, v in res:
+        if v: plot(f.rsplit(".", 1)[0] + "_noise.png", v)
+    if not any(k.endswith(" range") for k in keys):
+        print("(no anchor ranges in file: capture with --ranges)")
+
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 sp = ap.add_subparsers(dest="cmd", required=True)
 c = sp.add_parser("capture"); c.add_argument("--tag", default="R1"); c.add_argument("--sec", type=int, default=60)
 c.add_argument("--out", required=True); c.add_argument("--host", default="192.168.50.3")
+c.add_argument("--ranges", action="store_true", help="also record rtls/v1/anchor/+/range (raw ranges)")
+n = sp.add_parser("noise", help="still-tag noise without ground truth; several files = side by side")
+n.add_argument("files", nargs="+"); n.add_argument("--tag", default="R1")
+n.add_argument("--thr", type=float, default=0.30, help="outlier / jump threshold in m (default 0.30)")
 s = sp.add_parser("still"); s.add_argument("file"); s.add_argument("--true", required=True); s.add_argument("--tag")
 l = sp.add_parser("line"); l.add_argument("file"); l.add_argument("--from", dest="frm", required=True)
 l.add_argument("--to", required=True); l.add_argument("--tag")
 a = ap.parse_args()
-{"capture": cmd_capture, "still": cmd_still, "line": cmd_line}[a.cmd](a)
+{"capture": cmd_capture, "still": cmd_still, "line": cmd_line, "noise": cmd_noise}[a.cmd](a)
