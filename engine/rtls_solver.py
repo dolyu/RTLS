@@ -7,11 +7,13 @@ import math
 import numpy as np
 
 
-def solve_xy(anchors_xyz, d_m, z_tag, x0=None, iters=30):
+def solve_xy(anchors_xyz, d_m, z_tag, x0=None, iters=30, huber_long_m=0.3, huber_short_m=0.3):
     """anchors_xyz: N x 3 (m), d_m: N distances (m), z_tag: tag height (m).
 
     Returns (xy ndarray[2], rms_residual_m). Needs N >= 3 anchors not on one line.
-    Gauss-Newton on (x, y) with Huber weights (0.3 m). Plain Python 2x2 normal equations:
+    Gauss-Newton on (x, y) with Huber weights (0.3 m). huber_long_m / huber_short_m: Huber threshold for a range
+    longer / shorter than the geometry; NLOS only makes ranges longer, so a smaller huber_long_m (e.g. 0.1) distrusts
+    multipath spikes sooner (2026-12-18 home replay: still tag with one spiking anchor, sd 3.1 -> 1.3 cm). Plain Python 2x2 normal equations:
     for 3-8 anchors this is ~50x faster than numpy small-array calls (Pi 4, 100 solves/s).
     """
     a = [(float(p[0]), float(p[1]), float(p[2])) for p in anchors_xyz]
@@ -31,7 +33,8 @@ def solve_xy(anchors_xyz, d_m, z_tag, x0=None, iters=30):
             r = est - dd
             jx, jy = dx / est, dy / est
             ar = abs(r)
-            w = 1.0 if ar <= 0.3 else 0.3 / ar
+            c = huber_long_m if r < 0 else huber_short_m  # r < 0: measured range longer than the geometry
+            w = 1.0 if ar <= c else c / ar
             sxx += w * jx * jx
             sxy += w * jx * jy
             syy += w * jy * jy

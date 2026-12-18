@@ -67,6 +67,12 @@
     "window_ms": 500,
     "_note": "published/stored x_m,y_m = filtered position; raw kept in x_raw_m,y_raw_m. type kalman: 2D constant-velocity (2026-12-17 walk replay: half the jumps of median5, 50 ms lag); type median: median of last median_n within window_ms"
   },
+  "robust_weights": {
+    "enabled": false,
+    "long_m": 0.1,
+    "short_m": 0.3,
+    "_note": "asymmetric Huber in the 2D solve: a range longer than the geometry (NLOS is always longer) is down-weighted from long_m, a shorter one from short_m (off = 0.3 / 0.3). 2026-12-18 home replay: still tag with one spiking anchor sd 3.1/2.0 -> 1.3/1.0 cm, other still points and walks unchanged. Use with outlier_leave_one_out.enabled false: with both, LOO fires on the residual the robust fit leaves on the spiking anchor (179 drops / 30 s) and the position jumps (sd x 9.5 cm)"
+  },
   "output_median": {
     "enabled": false,
     "window_ms": 1000,

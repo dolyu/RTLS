@@ -282,7 +282,10 @@ class Engine:
                 res["reason"] = "anchor geometry"
             else:
                 x0 = None if r.last_valid is None else (r.last_valid["x_raw_m"], r.last_valid["y_raw_m"])
-                xy, rms = solve_xy(axyz, d, z, x0=x0)
+                rw = self.cfg.get("robust_weights") or {}
+                hw = ({"huber_long_m": rw.get("long_m", 0.1), "huber_short_m": rw.get("short_m", 0.3)}
+                      if rw.get("enabled") else {})
+                xy, rms = solve_xy(axyz, d, z, x0=x0, **hw)
                 lo = self.cfg.get("outlier_leave_one_out", {})
                 if lo.get("enabled") and len(used) >= 4 and rms > lo.get("try_above_residual_m", 0.2):
                     best = None
@@ -291,7 +294,7 @@ class Engine:
                         sa = [axyz[i] for i in sub]
                         if not geometry_ok(sa, self.cfg["min_area_m2"]):
                             continue
-                        sxy, srms = solve_xy(sa, [d[i] for i in sub], z, x0=x0)
+                        sxy, srms = solve_xy(sa, [d[i] for i in sub], z, x0=x0, **hw)
                         if best is None or srms < best[2]:
                             best = (k, sxy, srms)
                     if best and best[2] < rms * lo.get("improve_ratio", 0.5):
