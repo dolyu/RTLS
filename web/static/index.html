@@ -18,7 +18,9 @@
   .mapcard { height:100%; aspect-ratio:1/1; display:flex; flex-direction:column; min-height:0; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 14px; }
   .card h2 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; }
-  #map { flex:1; min-height:0; width:100%; display:block; }
+  #map, #view3d { flex:1; min-height:0; width:100%; display:block; }
+  #view3d { cursor:grab; touch-action:none; } #view3d[hidden], #map[hidden] { display:none; }
+  .vtabs { margin-right:8px; } .vtabs .btn { padding:2px 10px; font-size:12px; } .vtabs .btn.on { background:var(--ink); color:#fff; }
   table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align:left; padding:6px 6px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:top; }
   th { color:var(--mute); font-weight:600; }
@@ -51,7 +53,7 @@
     body { height:auto; overflow:auto; }
     main { grid-template-columns:1fr; grid-template-rows:auto; }
     .mapcard { height:auto; width:100%; }
-    #map { aspect-ratio:1/1; flex:none; }
+    #map, #view3d { aspect-ratio:1/1; flex:none; }
     .chartcard { flex:none; }
     #chart { flex:none; height:220px; }
   }
@@ -160,8 +162,10 @@
 </div>
 <main>
   <section class="card mapcard">
-    <h2>위치 지도 (단위 m, 원점 A0) · 흐린 점 = 마지막 위치(stale)</h2>
+    <h2><span class="vtabs"><button id="vt2d" class="btn on" onclick="setView3d(false)">2D</button><button id="vt3d" class="btn" onclick="setView3d(true)">3D</button><button id="vtReset" class="btn" onclick="resetCam()" hidden>시점 초기화</button></span>
+      <span id="mapTitle">위치 지도 (단위 m, 원점 A0) · 흐린 점 = 마지막 위치(stale)</span></h2>
     <canvas id="map"></canvas>
+    <canvas id="view3d" hidden title="드래그: 회전 · 휠: 확대/축소 · 더블클릭: 처음 각도"></canvas>
   </section>
   <div class="side">
     <section class="card">
@@ -488,12 +492,138 @@ function drawPanel() {
 let lastPanel = 0, lastChart = 0, lastMap = 0, lastForce = 0;
 function draw(ts) {
   if (ts - lastForce > 500) { mapDirty = true; lastForce = ts; }  // stale fading needs a slow refresh
-  if (mapDirty && ts - lastMap >= (animMoving ? 33 : 100)) { mapDirty = false; drawMap(); lastMap = ts; }
+  if (view3d) { if (ts - lastMap >= 100) { draw3d(); lastMap = ts; } }
+  else if (mapDirty && ts - lastMap >= (animMoving ? 33 : 100)) { mapDirty = false; drawMap(); lastMap = ts; }
   if (ts - lastPanel >= 500) { drawPanel(); lastPanel = ts; }
   if (ts - lastChart >= 1000) { drawChart(); lastChart = ts; }
   requestAnimationFrame(draw);
 }
 window.addEventListener("resize", () => { mapDirty = true; lastChart = 0; });
+// ---- 3D view: orthographic projection on a 2D canvas (no library; works offline on site) ----
+// drag = rotate (yaw / pitch), wheel = zoom, double-click = reset. Anchors with poles to the floor,
+// robots at (x, y, z) with a drop line and floor shadow (2D fixes drawn at their tag height), 30 s trail.
+let view3d = false;
+try { view3d = localStorage.getItem("rtlsView3d") === "1"; } catch {}
+const CAM0 = {yaw: -0.6, pitch: 0.55, zoom: 1};
+let cam = (() => { try { const c = JSON.parse(localStorage.getItem("rtlsCam3d") || "null"); if (c && isFinite(c.yaw) && isFinite(c.pitch) && isFinite(c.zoom)) return c; } catch {} return {...CAM0}; })();
+let camSaveT = null;
+const saveCam = () => { clearTimeout(camSaveT); camSaveT = setTimeout(() => { try { localStorage.setItem("rtlsCam3d", JSON.stringify(cam)); } catch {} }, 300); };
+function resetCam() { cam = {...CAM0}; saveCam(); }
+function setView3d(on) {
+  view3d = on; try { localStorage.setItem("rtlsView3d", on ? "1" : "0"); } catch {}
+  document.getElementById("view3d").hidden = !on; document.getElementById("map").hidden = on;
+  document.getElementById("vt3d").classList.toggle("on", on); document.getElementById("vtReset").hidden = !on; document.getElementById("vt2d").classList.toggle("on", !on);
+  document.getElementById("mapTitle").textContent = on ? "3D 보기 (단위 m) · 드래그 회전 · 휠/두 손가락 확대"
+    : "위치 지도 (단위 m, 원점 A0) · 흐린 점 = 마지막 위치(stale)";
+  mapDirty = true;
+}
+{
+  const cv = document.getElementById("view3d");
+  let drag = null, pinch = null;
+  const pts = new Map();
+  const dist2 = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  cv.addEventListener("pointerdown", e => {
+    pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); cv.setPointerCapture(e.pointerId);
+    if (pts.size === 2) { drag = null; pinch = {d: dist2(), zoom: cam.zoom}; }
+    else if (pts.size === 1) { drag = {x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch}; cv.style.cursor = "grabbing"; }
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pinch && pts.size === 2) { cam.zoom = Math.min(8, Math.max(0.2, pinch.zoom * dist2() / Math.max(pinch.d, 1))); saveCam(); return; }
+    if (!drag) return;
+    cam.yaw = drag.yaw + (e.clientX - drag.x) * 0.01;
+    cam.pitch = Math.min(1.5, Math.max(0.05, drag.pitch + (e.clientY - drag.y) * 0.01));
+    saveCam();
+  });
+  const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null; cv.style.cursor = "grab"; };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  cv.addEventListener("wheel", e => { e.preventDefault(); cam.zoom = Math.min(8, Math.max(0.2, cam.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); saveCam(); }, {passive: false});
+  cv.addEventListener("dblclick", resetCam);
+}
+function draw3d() {
+  const [ctx, W, H] = fit(document.getElementById("view3d"));
+  ctx.clearRect(0, 0, W, H);
+  const A = Object.entries(anchors);
+  if (!A.length) return;
+  const xs = A.map(a => a[1][0]), ys = A.map(a => a[1][1]), zs = A.map(a => a[1][2]);
+  const ax0 = Math.min(...xs), ax1 = Math.max(...xs), ay0 = Math.min(...ys), ay1 = Math.max(...ys);
+  // floor grid covers the header '앵커 밖' margins (l -X, r +X, t +Y, b -Y); the default zoom frames the anchors + 1 m
+  const gx0 = Math.floor(ax0 - mapMargin.l), gx1 = Math.ceil(ax1 + mapMargin.r), gy0 = Math.floor(ay0 - mapMargin.b), gy1 = Math.ceil(ay1 + mapMargin.t);
+  const zTop = Math.max(2, ...zs);
+  const cx = (ax0 + ax1) / 2, cy = (ay0 + ay1) / 2, cz = zTop / 2;
+  const span = Math.max(ax1 - ax0 + 2, ay1 - ay0 + 2, zTop);
+  const sc = Math.min(W, H) / span * 0.75 * cam.zoom;
+  const camD = Math.max(span * 2.2, 1.6 * Math.hypot(Math.max(cx - gx0, gx1 - cx), Math.max(cy - gy0, gy1 - cy)));   // eye distance (m): mild perspective, eye outside the grid
+  const cyaw = Math.cos(cam.yaw), syaw = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  // world (x east, y north, z up) -> screen; returns [sx, sy, depth]
+  const P = (x, y, z) => {
+    const dx = x - cx, dy = y - cy, dz = z - cz;
+    const rx = dx * cyaw - dy * syaw, ry = dx * syaw + dy * cyaw;      // yaw about z
+    const sy = -(dz * cp + ry * sp), depth = ry * cp - dz * sp;        // pitch: tilt the floor toward the viewer
+    const f = camD / Math.max(camD * 0.15, camD + depth);              // perspective: farther = smaller
+    return [W / 2 + rx * sc * f, H / 2 + sy * sc * f, depth];
+  };
+  const line = (a, b, col, w = 1, dash = null) => {
+    const p = P(...a), q = P(...b); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); ctx.setLineDash([]);
+  };
+  ctx.font = "11px system-ui";
+  // floor grid (1 m) and axis labels
+  for (let x = gx0; x <= gx1; x++) line([x, gy0, 0], [x, gy1, 0], x === 0 ? "#c3c9d3" : "#eceef2");
+  for (let y = gy0; y <= gy1; y++) line([gx0, y, 0], [gx1, y, 0], y === 0 ? "#c3c9d3" : "#eceef2");
+  ctx.fillStyle = "#6b7383";
+  const lstep = Math.max(1, Math.ceil(Math.max(gx1 - gx0, gy1 - gy0) / 20));   // fewer labels on a wide margin
+  for (let x = gx0; x <= gx1; x++) if (x % lstep === 0) { const p = P(x, gy0 - 0.3, 0); ctx.fillText(String(x), p[0] - 3, p[1] + 4); }
+  for (let y = gy0; y <= gy1; y++) if (y % lstep === 0) { const p = P(gx0 - 0.3, y, 0); ctx.fillText(String(y), p[0] - 6, p[1] + 4); }
+  { const p = P(gx1 + 0.6, gy0, 0); ctx.fillText("X", p[0], p[1]); const q = P(gx0, gy1 + 0.6, 0); ctx.fillText("Y", q[0], q[1]); }
+  // height scale at the A0 corner
+  for (let z = 0.5; z <= zTop + 1e-6; z += 0.5) { const p = P(gx0, gy0, z); ctx.fillText(z.toFixed(1) + " m", p[0] - 34, p[1] + 4); }
+  line([gx0, gy0, 0], [gx0, gy0, zTop], "#d6dae0");
+  // anchor box on the floor
+  const order = ["A0", "A1", "A3", "A2"].filter(k => anchors[k]);
+  order.forEach((k, i) => { const a = anchors[k], b = anchors[order[(i + 1) % order.length]]; line([a[0], a[1], 0], [b[0], b[1], 0], "#9aa3b0", 1.5, [5, 4]); });
+  // anchor box at the anchors' real heights
+  order.forEach((k, i) => { const a = anchors[k], b = anchors[order[(i + 1) % order.length]]; line(a, b, "#b7a0d8", 1.2, [2, 3]); });
+  // collect drawables, draw far to near
+  const items = [];
+  const now = srvNow();
+  for (const [k, a] of A) {
+    const rx = anchorRx[k], live = rx && rx.last_range_ms && now - rx.last_range_ms < STALE_MS;
+    items.push({d: P(...a)[2], f: () => {
+      line([a[0], a[1], 0], a, "#8a92a0", 2);
+      const p = P(...a); ctx.fillStyle = live ? "#4a5568" : "#d64545"; ctx.fillRect(p[0] - 6, p[1] - 6, 12, 12);
+      ctx.fillStyle = "#1d2330"; ctx.font = "bold 12px system-ui"; ctx.fillText(`${k} (${a[2].toFixed(2)} m)`, p[0] + 9, p[1] - 6); ctx.font = "11px system-ui";
+    }});
+  }
+  for (const [tag, r] of Object.entries(robots)) {
+    if (r.x_m == null || hidden.has(tag)) continue;
+    const fresh = r.pos_valid && !r.pos_stale, z = r.z_valid && r.z_m != null ? r.z_m : null;
+    const zz = z;            // null: 2D fix (no Z) -> grey dot at its fixed tag height on the floor shadow
+    const zd = zz ?? 0;
+    items.push({d: P(r.x_m, r.y_m, zd)[2], f: () => {
+      ctx.globalAlpha = fresh ? 1 : 0.35;
+      const tr = (trails[tag] || []).filter(p => p.z != null && p.t > now - 10000);   // last 10 s in 3D
+      if (tr.length > 1) {
+        ctx.strokeStyle = color(tag) + "66"; ctx.lineWidth = 2; ctx.beginPath();
+        tr.forEach((p, i) => { const q = P(p.x, p.y, p.z); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.stroke();
+      }
+      const sh = P(r.x_m, r.y_m, 0);
+      ctx.fillStyle = color(tag) + "44"; ctx.beginPath(); ctx.ellipse(sh[0], sh[1], 8, 8 * Math.max(0.25, Math.sin(cam.pitch)), 0, 0, 2 * Math.PI); ctx.fill();
+      let p = sh;
+      if (zz != null) { line([r.x_m, r.y_m, 0], [r.x_m, r.y_m, zz], color(tag), 1.5, [3, 3]); p = P(r.x_m, r.y_m, zz); }
+      ctx.fillStyle = zz != null ? color(tag) : "#9aa3b0"; ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = "bold 13px system-ui";
+      const txt = `${tag} (${r.x_m.toFixed(2)}, ${r.y_m.toFixed(2)}, ${zz != null ? "Z " + zz.toFixed(2) : "Z 없음"})`;
+      ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fillRect(p[0] + 12, p[1] - 22, ctx.measureText(txt).width + 6, 17);
+      ctx.fillStyle = color(tag); ctx.fillText(txt, p[0] + 15, p[1] - 9); ctx.font = "11px system-ui";
+      ctx.globalAlpha = 1;
+    }});
+  }
+  items.sort((a, b) => b.d - a.d).forEach(it => it.f());
+}
+setView3d(view3d);
 // ---- anchor layout editor (tape distances or coordinates) -> POST /api/anchors, engine reloads within 2 s
 const AK = ["A0", "A1", "A2", "A3"], TK = ["R0", "R1", "R2", "R3"];
 let lmode = "dist", lcalc = null, lcur = null;
