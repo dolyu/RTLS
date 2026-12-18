@@ -264,7 +264,7 @@ function fit(canvas) {
 let mapDirty = true;
 // screen interpolation: the drawn marker glides toward the latest position (time constant ANIM_TAU_MS)
 // instead of jumping; a gap > ANIM_SNAP_M (re-acquire, layout change) snaps.
-const MAP_VIEW = 1.5;  // map shows the anchor box scaled by this (outside area shaded)
+const MAP_MARGIN_M = 10;  // map shows the anchor box plus this many metres on every side (outside area shaded)
 const ANIM_TAU_MS = 120, ANIM_SNAP_M = 3, anim = {};
 let animLast = 0, animMoving = false;
 function animPos(tag, x, y, now) {
@@ -288,9 +288,9 @@ function drawMap() {
   ctx.clearRect(0, 0, W, H);
   const xs = Object.values(anchors).map(a => a[0]), ys = Object.values(anchors).map(a => a[1]);
   if (!xs.length) return;
-  // view = anchor box x MAP_VIEW around its centre (outside the anchors is shown, shaded: accuracy is low there)
+  // view = anchor box + MAP_MARGIN_M on every side (outside the anchors is shown, shaded: accuracy is low there)
   const ax0 = Math.min(...xs), ax1 = Math.max(...xs), ay0 = Math.min(...ys), ay1 = Math.max(...ys);
-  const ex = Math.max((ax1 - ax0) * (MAP_VIEW - 1) / 2, 0.3), ey = Math.max((ay1 - ay0) * (MAP_VIEW - 1) / 2, 0.3);
+  const ex = Math.max(MAP_MARGIN_M, 0.3), ey = Math.max(MAP_MARGIN_M, 0.3);
   const x0 = ax0 - ex, x1 = ax1 + ex, y0 = ay0 - ey, y1 = ay1 + ey;
   const outside = (x, y) => x < ax0 || x > ax1 || y < ay0 || y > ay1;
   const m = 36, s = Math.min((W - 2 * m) / (x1 - x0), (H - 2 * m) / (y1 - y0));
