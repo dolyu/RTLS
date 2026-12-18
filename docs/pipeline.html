@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTLS 데이터 처리 과정</title>
+<meta name="claude:search" content="UWB 실내 위치 시스템에서 모듈의 원시 거리 줄이 대시보드 위치가 되기까지 거치는 처리 단계를 정리한 문서. 단계마다 입력과 출력, 계산 방법, 현재 설정값, 넣은 이유와 측정 근거를 적었다. 위에서 아래로 이어지는 단계 흐름과 효과 수치 표로 되어 있다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0f0d,#e8f3ee);--mute:light-dark(#4b5650,#9fb3a9);--em:#00a86b;--pk:light-dark(#ffd6e0,#4a2531);--line:light-dark(#dfe5e2,#1d3a2d);--card:light-dark(#f6faf8,#0a2219)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Schibsted Grotesk","Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:14px;background:var(--card);padding:1px 5px;border-radius:4px}
+html{scroll-padding-top:72px}
+header{background:var(--em);color:#04140d;padding:40px 16px 32px}
+header div,main,nav div{max-width:1100px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.08;margin:0 0 12px;font-weight:800}
+header p{margin:0;max-width:70ch;font-size:17px}
+nav{background:var(--pk);padding:10px 16px;position:sticky;top:0;z-index:2}
+nav div{display:flex;gap:14px;flex-wrap:wrap;font-size:14px}nav a{color:inherit;font-weight:600}
+@media(max-width:900px){nav{position:static}}
+main{padding:24px 16px 64px}
+h2{font-size:28px;line-height:1.15;margin:40px 0 8px}
+.lead{color:var(--mute);max-width:75ch}
+.flow{display:grid;gap:0;margin-top:20px}
+.st{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;position:relative}
+.st::before{content:"";position:absolute;left:25px;top:52px;bottom:0;border-left:3px solid var(--em)}
+.st:last-child::before{display:none}
+.n{width:52px;height:52px;border-radius:50%;background:var(--em);color:#04140d;font-weight:800;font-size:20px;display:grid;place-items:center}
+.where{display:inline-block;font-size:13px;font-weight:600;background:var(--pk);padding:1px 8px;border-radius:9px;margin-left:6px;vertical-align:3px}
+.box{padding:4px 0 28px}
+.box h3{margin:10px 0 6px;font-size:20px}
+dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 12px;margin:8px 0 0}
+dt{color:var(--mute);font-size:14px;padding-top:2px}dd{margin:0}
+pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;margin:4px 0}
+.off{border-left:3px solid #e0566f;padding-left:10px}
+table{border-collapse:collapse;width:100%;margin-top:12px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute)}
+td b{color:var(--em)}
+.bar{height:10px;background:var(--em);border-radius:5px}
+.bars{display:grid;gap:10px;margin-top:14px;max-width:720px}
+.bars div.r{display:grid;grid-template-columns:12em minmax(0,1fr) 5em;gap:10px;align-items:center;font-size:14px}
+.bar.b{background:#e0566f}
+.note{font-size:14px;color:var(--mute)}
+@media(max-width:600px){dl{grid-template-columns:1fr}dt{padding-top:6px}.bars div.r{grid-template-columns:8em minmax(0,1fr) 4em}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header><div>
+<h1>원시 거리 한 줄이 지도 위 점이 되기까지</h1>
+<p>UWB 모듈이 내보내는 <code>AT+RANGE</code> 한 줄이 수집기, 엔진, 대시보드를 거쳐 위치로 바뀌는 16단계입니다. 설정값은 2026-12-18 21:20 pi01에 실제 배포된 <code>/etc/rtls/engine.json</code>, <code>layout.json</code>, 코드 기준입니다.</p>
+</div></header>
+<nav><div><a href="#flow">처리 단계</a><a href="#effect">오늘 효과</a><a href="#files">기록 파일</a></div></nav>
+<main>
+
+<h2 id="flow">처리 단계</h2>
+<p class="lead">현재 배치: 3.15 × 4.5 m 방, 앵커 A0(0,0) A1(3.15,0) A2(0,4.5) A3(3.15,4.5), 앵커 높이 1.5 m, 태그 R1 높이 0.76 m. 태그 한 번 측정 주기는 약 40 ms(초당 25회)입니다.</p>
+<div class="flow" id="steps"></div>
+
+<h2 id="effect">오늘 단계별 효과</h2>
+<p class="lead">2026-12-18 집 테스트. 정지·걷기 기록을 엔진 코드로 다시 계산(재생)하거나 실측한 값입니다.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>바꾼 것</th><th>지표</th><th>전</th><th>후</th><th>근거</th></tr></thead>
+<tbody id="eff"></tbody></table></div>
+
+<h3>움직일 때 가장 크게 꺾인 거리 (자유 보행 재생)</h3>
+<div class="bars" id="bars"></div>
+<p class="note">꺾임 = 연속한 세 갱신에서 가운데 점이 앞뒤를 이은 선에서 벗어난 거리. 1초 중앙값 창은 모두 같고 발행 주기만 다름.</p>
+
+<h2 id="files">기록 파일</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>위치</th><th>내용</th></tr></thead>
+<tbody>
+<tr><td><code>각 Pi /var/lib/rtls/raw/A?_YYYYMMDD.jsonl</code></td><td>모듈 직렬 줄 전부, 받은 시각(rx_ts_ms) 포함. 네트워크와 무관하게 Pi에 남음</td></tr>
+<tr><td><code>pi01 /var/lib/rtls/jsonl/YYYYMMDD_range.jsonl</code></td><td>엔진이 받은 range 메시지</td></tr>
+<tr><td><code>pi01 /var/lib/rtls/jsonl/YYYYMMDD_pos.jsonl</code></td><td>모든 위치 계산 결과(필터 전 x_raw_m/y_raw_m, 필터 후 x_m/y_m, 잔차, 사용 앵커)</td></tr>
+<tr><td><code>pi01 /var/lib/rtls/rtls.sqlite</code></td><td>표 range, pos, alive, state_event. 대시보드 "데이터 다운로드"가 여기서 꺼냄</td></tr>
+<tr><td><code>PC D:\project\crois\RTLS\data\hometest_20261218\</code></td><td>오늘 측정·분석 기록</td></tr>
+</tbody></table></div>
+</main>
+
+<script>
+{
+const S=[
+{t:"UWB 모듈 원시 줄",w:"앵커 모듈 → Pi 직렬",in:"태그와의 양방향 거리 측정(TWR)",out:'<pre>AT+RANGE=tid:1,mask:0F,seq:154,range:(328,446,227,369,0,0,0,0),ancid:(0,1,2,3,-1,-1,-1,-1)</pre>',
+ do:"한 측정 주기에 태그 1개와 앵커 4개의 거리를 cm로 한 줄에 담음. 슬롯 8개 중 4개 사용, mask 비트 = 그 슬롯이 유효한지. 4개 앵커 모듈이 각자 같은 줄을 받음.",cfg:"모듈 펌웨어 v01_01_006"},
+{t:"수집기: 파싱과 시각 기록",w:"각 Pi · collector.py",in:"직렬 줄",out:'MQTT <code>rtls/v1/anchor/A0/range</code><pre>{"anchor_id":"A0","tag_id":"R1","range_seq":154,"rx_ts_ms":1797596351271,"mask":"0F",\n "ranges_m":{"A0":3.28,"A1":4.46,"A2":2.27,"A3":3.69}}</pre>',
+ do:"줄을 받은 순간의 Pi 시각을 rx_ts_ms로 붙임. cm → m. mask가 0인 슬롯, 0 cm 값은 버리고 문제로 기록. 태그 번호 tid 1 → R1(tag_map.json). 원본 줄은 raw 파일에 그대로 저장.",cfg:"Pi 시계는 chrony로 pi01에 맞춤(오늘 ±2 ms)"},
+{t:"엔진 입력 선택",w:"pi01 · engine.py",in:"4개 Pi의 range 메시지",out:"(태그, seq)별 묶음",
+ do:"한 줄에 네 앵커 거리가 모두 있으므로 A0, A1 두 Pi의 줄만 읽음(하나가 끊겨도 계속 동작). 받은 지 1초 넘은 메시지, 0.05 m 미만·30 m 초과 거리는 버림.",cfg:'range_sources=["A0","A1"], max_data_age_ms=1000, range_min_m=0.05, range_max_m=30'},
+{t:"묶음 대기",w:"engine.py tick",in:"같은 (태그, seq)의 메시지",out:"앵커별 거리 목록",
+ do:"첫 메시지 후 100 ms 기다렸다가 계산. 같은 앵커 값이 2개(A0 줄, A1 줄)면 중앙값을 씀. 이미 계산한 seq가 늦게 오면 버림.",cfg:"group_window_ms=100"},
+{t:"거리 보정",w:"engine.py solve",in:"앵커별 거리",out:"보정 거리",
+ do:"보정 거리 = 측정값 × range_scale + 오프셋. 모듈 거리가 실제보다 일정하게 약 0.6 m 길게 나와 공통으로 뺌. 예: A0 3.28 → 2.68 m.",cfg:"range_scale=1.0, range_offset_m=-0.6, range_offset_m_by_anchor={}",why:"12-13 줄자 4점 비교에서 평균 오차 9.5 cm로 가장 좋았음. 어제 현장의 A3 전용 -1.4는 오늘 집에서는 필요 없어 제거(제거 후 등급 대부분 good)."},
+{t:"거리 게이트",w:"engine.py range_gate",in:"보정 거리",out:"믿을 만한 거리만",
+ do:"앵커마다 직전에 받아들인 거리와 비교. 0.3초 안에 |변화| > 0.5 m + 2 m/s × 경과시간 이면 물리적으로 불가능한 튐으로 보고 버림. 버린 뒤 앵커가 3개 미만이 되면 버리지 않고 전부 쓰고 기준을 새로 잡음.",cfg:"base_m=0.5, max_speed_mps=2.0, reset_after_ms=300, keep_min_anchors=true",why:"12-17 현장 걷기 재생: 0.15 m/1 s 설정은 걷는 중 유효 56%뿐. 0.5 m/0.3 s로 88%, 최장 공백 1.2 → 0.4 s."},
+{t:"높이 보정 (2D)",w:"rtls_solver.py",in:"앵커 좌표(x,y,z), 태그 높이",out:"계산식에 포함",
+ do:"거리는 3차원이므로 앵커와 태그의 높이 차 dz를 알고 있는 값으로 넣고 x, y만 구함. 예측 거리 = √((x−xᵢ)² + (y−yᵢ)² + dz²). 오늘 dz = 1.5 − 0.76 = 0.74 m.",cfg:'solve_mode="2d", tag_height R1=0.76, 앵커 z=1.5',why:"태그 높이를 1.0으로 잘못 두면 dz가 달라져 위치가 앵커 쪽/바깥쪽으로 밀림. 3D(높이까지 계산)는 앵커 높이가 모두 같아 풀 수 없어 끔."},
+{t:"위치 계산",w:"rtls_solver.solve_xy",in:"보정 거리 3~4개",out:"x_raw_m, y_raw_m, residual_m",
+ do:"Σ wᵢ (예측 거리ᵢ − 측정 거리ᵢ)² 를 최소로 하는 (x, y)를 가우스-뉴턴으로 반복(최대 30회, 직전 위치에서 시작). 가중치 w는 비대칭 Huber: 측정이 예측보다 긴 쪽은 0.1 m, 짧은 쪽은 0.3 m를 넘으면 w = c/|오차| 로 줄임. 반사파(NLOS)는 거리를 항상 길게 만들기 때문. 잔차 = 오차의 RMS.",cfg:"robust_weights: enabled=true, long_m=0.1, short_m=0.3. min_anchors=3, min_area_m2=0.5(앵커가 한 줄이면 거부)",why:"한 앵커만 튀는 정지 기록 재생: sd 3.1 → 1.3 cm. 실측 정지 sd 0.7/0.5 cm."},
+{t:"앵커 하나 빼 보기 (LOO)",w:"engine.py",in:"잔차가 큰 계산",out:"(꺼짐)",
+ do:"잔차가 0.3 m를 넘으면 앵커를 하나씩 빼고 다시 계산해 잔차가 절반 이하로 줄면 그 앵커를 버림.",cfg:"outlier_leave_one_out.enabled=false",why:"비대칭 가중치와 같이 켜면 30초에 179번 앵커를 바꿔 끼워 sd x가 9.5 cm로 오히려 나빠짐. 어제 현장 튐 72건 중 60건도 LOO 전환 때 생김.",off:true},
+{t:"잔차 검사",w:"engine.py",in:"residual_m",out:"pos_valid",
+ do:"잔차가 0.8 m 이하이면 유효한 위치. 넘으면 그 계산은 표시에 쓰지 않음(reason=residual).",cfg:"max_residual_m=0.8"},
+{t:"칼만 필터",w:"engine.kalman_xy",in:"유효한 x_raw, y_raw (초당 약 25개)",out:"x_m, y_m",
+ do:"x, y 각각 위치+속도 상태의 등속 칼만 필터. 새 위치가 예측에서 3σ 넘게 벗어나면 3σ까지만 반영(튐 억제). 1초 동안 유효 위치가 없으면 새 위치에서 다시 시작.",cfg:"q_accel=0.5, meas_sd_m=0.1, gate_sigma=3.0, reset_after_ms=1000",why:"12-17 현장 걷기 재생: 중앙값 5개 필터 대비 튐 164 → 86건, 지연 150 → 50 ms."},
+{t:"1초 중앙값 출력",w:"engine.output_median",in:"최근 1초의 칼만 출력",out:"발행할 x_m, y_m",
+ do:"발행 시점에서 지난 1초 동안의 칼만 출력 x, y의 중앙값을 발행. 잔차와 앵커 수도 1초 중앙값으로 품질을 판단. 지연은 약 0.5초.",cfg:'output_median: enabled=true, window_ms=1000, source="filtered"',why:"한 앵커가 튀는 정지 기록 재생: 갱신당 10 cm 넘는 이동 30초에 13번 → 0번."},
+{t:"상태 발행 (5 Hz)",w:"engine.publish_state",in:"로봇별 최신 상태",out:'MQTT <code>rtls/v1/robot/R1/state</code> (QoS 1)<pre>{"tag_id":"R1","x_m":0.52,"y_m":2.79,"pos_valid":true,"pos_stale":false,"alive_state":"ALIVE",\n "quality":{"grade":"good","n_anchors":4,"residual_m":0.18,"reason":null}, "pos_hz":..., ...}</pre>',
+ do:"0.2초마다 로봇별 상태를 한 번 발행. Alive 상태(제어기 생존), 마지막 통신 시각, 초당 유효 위치 수(pos_hz)를 함께 담음.",cfg:"state_publish_hz=5, publish_state_on_solve=false",why:"1초 중앙값 창은 그대로 두고 발행만 1 → 5 Hz로 올림. 재생: 자유 보행 최대 꺾임 69 → 20 cm, 정지 흔들림 그대로(1.5/1.0 cm)."},
+{t:"품질 등급",w:"engine.grade",in:"1초 중앙값 잔차, 앵커 수",out:"quality.grade",
+ do:"good: 앵커 4개 이상이고 잔차 ≤ 0.2 m. degraded: 유효하지만 그 외. invalid: 유효 위치 없음 또는 2초 넘게 통신 없음(OFFLINE).",cfg:"good_residual_m=0.2, offline_after_ms=2000, status_timeout_ms=2000",why:"오늘 정지 30초 실측: 146번 발행 모두 good."},
+{t:"저장",w:"engine Store",in:"range, pos, alive, 상태 변화",out:"JSONL + SQLite",
+ do:"모든 계산 결과를 날짜별 JSONL과 SQLite에 저장. 등급·Alive 상태가 바뀌면 state_event로 기록.",cfg:"data_dir=/var/lib/rtls"},
+{t:"대시보드 표시",w:"pi01:8000 · index.html",in:"WebSocket으로 받은 상태",out:"지도, 카드, 그래프",
+ do:"데드존: 표시 위치에서 12 cm 안의 움직임은 반영하지 않음(정지 떨림 숨김). 보간: 새 위치로 120 ms 시상수로 미끄러지듯 이동, 3 m 넘게 떨어지면 바로 이동. 불확실성 원: good이 아니면 반지름 u = max(0.1, 1.5 × 잔차), 앵커 3개면 ≥ 0.4 m, good 아니면 ≥ 0.25 m, 최대 3 m. 로봇 크기 사각형 1 m. 궤적 30초. 지도: 앵커 사각형 바깥 사방 10 m까지 보이고 바깥은 회색, 이름표에 '앵커 밖'.",cfg:"데드존 12 cm(선택 0/12/20), ANIM_TAU_MS=120, ANIM_SNAP_M=3, MAP_MARGIN_M=10, 위치 표시 = 엔진 발행마다 또는 1초마다"}
+];
+document.getElementById("steps").innerHTML=S.map((s,i)=>`<div class="st"><div class="n">${i+1}</div><div class="box${s.off?" off":""}"><h3>${s.t}<span class="where">${s.w}</span></h3><dl>
+<dt>입력</dt><dd>${s.in}</dd><dt>출력</dt><dd>${s.out}</dd><dt>하는 일</dt><dd>${s.do}</dd><dt>설정</dt><dd><code>${s.cfg}</code></dd>${s.why?`<dt>넣은 이유</dt><dd>${s.why}</dd>`:""}</dl></div></div>`).join("");
+const E=[
+["풍선 치움","A1 거리 흔들림(sd)","29 cm","9 cm","정지 R1, 12-18"],
+["A3 전용 보정 -1.4 m 제거","등급","대부분 degraded","대부분 good","정지 R1, 12-18"],
+["pi02 전원 어댑터 교체","A1 거리 튐(30 cm 넘게)","10~34%","0%","정지·걷기, 12-18 (throttled 0x50005 → 0x0)"],
+["pi02 전원 교체","걷기 중 옆 흔들림 최대","38 cm","18 cm","0,3 ↔ 1.6,3 왕복"],
+["1초 중앙값 출력","정지, 갱신당 10 cm 넘는 이동","30초에 13번","0번","한 앵커 튀는 기록 재생"],
+["비대칭 Huber (긴 쪽 0.1 m)","정지 흔들림 sd","3.1 cm","1.3 cm","한 앵커 튀는 기록 재생"],
+["비대칭 + LOO 켬 → LOO 끔","정지 sd x","9.5 cm (LOO 179번)","0.7 cm","실측"],
+["발행 1 → 5 Hz (1초 창 유지)","걷기 최대 꺾임","18 cm","9 cm","걷기 2 재생"],
+["발행 1 → 5 Hz","정지 흔들림","1.4/1.1 cm","1.5/1.0 cm","정지 재생 (변화 없음)"],
+["오늘 설정 전체를 어제 현장 기록에","0.5 m 넘는 점프","54 / 78","32 / 50","12-17 걷기 1·2 재생"]
+];
+document.getElementById("eff").innerHTML=E.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td><b>${r[3]}</b></td><td>${r[4]}</td></tr>`).join("");
+const B=[["1 Hz (이전)",69,1],["2 Hz, 0.5초 창",57,1],["2 Hz, 1초 창",52,1],["5 Hz, 1초 창 (현재)",20,0]];
+document.getElementById("bars").innerHTML=B.map(b=>`<div class="r"><span>${b[0]}</span><div class="bar${b[2]?" b":""}" style="width:${b[1]/69*100}%"></div><span>${b[1]} cm</span></div>`).join("");
+}
+</script>
+</body>
+</html>
