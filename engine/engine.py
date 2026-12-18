@@ -40,6 +40,17 @@ import paho.mqtt.client as mqtt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rtls_solver import geometry_ok, solve_xy, solve_xyz  # noqa: E402
 
+
+def hdop_xy(anchors_xyz, xy, z):
+    """2D horizontal dilution of precision at (x, y, tag height z) for these anchors (9.0 if singular)."""
+    a11 = a22 = a12 = 0.0
+    for ax, ay, az in anchors_xyz:
+        r = math.dist((xy[0], xy[1], z), (ax, ay, az)) or 1e-6
+        hx, hy = (xy[0] - ax) / r, (xy[1] - ay) / r
+        a11 += hx * hx; a22 += hy * hy; a12 += hx * hy
+    det = a11 * a22 - a12 * a12
+    return math.sqrt((a11 + a22) / det) if det > 1e-9 else 9.0
+
 CFG_PATH = os.environ.get("ENGINE_CONFIG", "/etc/rtls/engine.json")
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
@@ -308,7 +319,7 @@ class Engine:
                 res.update(x_raw_m=round(float(xy[0]), 3), y_raw_m=round(float(xy[1]), 3), residual_m=round(rms, 3))
                 if rms <= self.cfg["max_residual_m"]:
                     res["pos_valid"] = True
-                    fx, fy = self.smooth(r, g["ts"], float(xy[0]), float(xy[1]))
+                    fx, fy = self.smooth(r, g["ts"], float(xy[0]), float(xy[1]), quality=(rms, hdop_xy(axyz, xy, z)))
                     res.update(x_m=round(fx, 3), y_m=round(fy, 3))
                     if zr is not None:
                         res.update(z_raw_m=round(zr, 3), z_m=round(self.smooth_z(r, g["ts"], zr), 3), z_valid=True)
@@ -373,21 +384,47 @@ class Engine:
             out[a] = v
         return out
 
-    def smooth(self, r, ts, x, y):
+    def smooth(self, r, ts, x, y, quality=None):
         """Filtered position from the unfiltered valid ones (config position_filter).
         type "kalman" (default): 2D constant-velocity Kalman per axis, see kalman_xy.
-        type "median": median of the last median_n positions within window_ms."""
+        type "median": median of the last median_n positions within window_ms.
+        kalman.adaptive {enabled, hdop_ref, residual_ref_m}: meas_sd_m x max(1, hdop/hdop_ref, residual/residual_ref_m), so a
+        poor fix (far outside the anchors, one bad range) moves the estimate less.
+        outside_speed_limit {enabled, max_mps, margin_m}: outside the anchor box the filtered position moves at most
+        max_mps (robot 1.0, person 1.5). 2026-12-18 home replay, 410 s outside: jumps > 50 cm / 0.2 s 39 -> 8,
+        inside still jitter unchanged (tools/accuracy/experiments/outvar.py, variant C)."""
         fc = self.cfg.get("position_filter", {})
         r.raw_hist.append((ts, x, y))
         if not fc.get("enabled"):
             return x, y
         if fc.get("type", "kalman") == "kalman":
-            return self.kalman_xy(r, ts, x, y, fc.get("kalman", {}))
+            kc = fc.get("kalman", {})
+            ad = kc.get("adaptive") or {}
+            if ad.get("enabled") and quality is not None:
+                rms, hdop = quality
+                f = max(1.0, hdop / ad.get("hdop_ref", 1.1), rms / ad.get("residual_ref_m", 0.15))
+                kc = {**kc, "meas_sd_m": kc.get("meas_sd_m", 0.10) * f}
+            fx, fy = self.kalman_xy(r, ts, x, y, kc)
+            return self.outside_limit(r, ts, fx, fy, fc.get("outside_speed_limit") or {})
         n = fc.get("median_n", 0)
         if n <= 1:
             return x, y
         pts = [p for p in list(r.raw_hist)[-n:] if ts - p[0] <= fc.get("window_ms", 500)]
         return statistics.median(p[1] for p in pts), statistics.median(p[2] for p in pts)
+
+    def outside_limit(self, r, ts, x, y, sc):
+        prev, r.lim_prev = getattr(r, "lim_prev", None), None
+        if sc.get("enabled") and prev is not None and ts - prev[0] < 1000:
+            ax = [a[0] for a in self.anchors.values()]
+            ay = [a[1] for a in self.anchors.values()]
+            if max(min(ax) - x, x - max(ax), min(ay) - y, y - max(ay)) > sc.get("margin_m", 0.0):
+                lim = sc.get("max_mps", 1.5) * max(ts - prev[0], 1) / 1000 + 0.02
+                d = math.hypot(x - prev[1], y - prev[2])
+                if d > lim:
+                    x, y = prev[1] + (x - prev[1]) * lim / d, prev[2] + (y - prev[2]) * lim / d
+                    self.counters["speed_limited"] = self.counters.get("speed_limited", 0) + 1
+        r.lim_prev = (ts, x, y)
+        return x, y
 
     @staticmethod
     def kalman_xy(r, ts, x, y, kc):

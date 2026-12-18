@@ -212,3 +212,32 @@ def test_3d_brief_3_anchor_fix_keeps_window_z(eng):
     eng.publish_state(eng.robots["R0"])
     msg = json.loads(eng.client.msgs[-1][1])
     assert msg["z_valid"] and abs(msg["z_m"] - 1.6) < 0.05      # the published state still has Z
+
+
+def test_outside_speed_limit_and_adaptive(eng):
+    """Outside the anchor box a filtered jump is capped at max_mps; inside it is not. Adaptive Kalman: a poor fix moves less."""
+    import math
+    eng.anchors = {"A0": [0, 0, 1], "A1": [1.5, 0, 1], "A2": [0, 1.5, 1], "A3": [1.5, 1.5, 1]}
+    fc = eng.cfg["position_filter"] = {"enabled": True, "type": "kalman", "kalman": {"q_accel": 0.5, "meas_sd_m": 0.1, "gate_sigma": 3.0,
+                                       "reset_after_ms": 1000}, "outside_speed_limit": {"enabled": True, "max_mps": 1.5}}
+    r = eng.robot("R0")
+    t = 1000
+    for i in range(10):
+        eng.smooth(r, t + 40 * i, 3.0, 0.75)                   # settled 1.5 m outside (x > 1.5)
+    x, y = eng.smooth(r, t + 400, 5.0, 0.75)                     # 2 m jump in 40 ms
+    assert x - 3.0 <= 1.5 * 0.04 + 0.02 + 1e-9
+    r2 = eng.robot("R2")
+    for i in range(10):
+        eng.smooth(r2, t + 40 * i, 0.75, 0.75)                 # inside: no cap (the Kalman gate still limits)
+    x2, _ = eng.smooth(r2, t + 400, 1.4, 0.75)
+    assert x2 - 0.75 > 0.08
+    # adaptive: same jump, poor fix (residual 0.6 m) moves the estimate less than a good one
+    fc["outside_speed_limit"]["enabled"] = False
+    fc["kalman"]["adaptive"] = {"enabled": True, "hdop_ref": 1.1, "residual_ref_m": 0.15}
+    res = []
+    for tag, q in (("R1", (0.05, 1.0)), ("R3", (0.6, 1.0))):
+        rr = eng.robot(tag)
+        for i in range(10):
+            eng.smooth(rr, t + 40 * i, 0.75, 0.75, quality=(0.05, 1.0))
+        res.append(eng.smooth(rr, t + 400, 1.0, 0.75, quality=q)[0] - 0.75)
+    assert res[1] < res[0] / 2
