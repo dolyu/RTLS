@@ -35,7 +35,7 @@
 ## 3. PC 환경 설정 (한 번만)
 
 ```powershell
-cd D:\project\crois\RTLS\rtls_test
+cd tools\pc_test
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt

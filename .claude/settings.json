@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(tools/deploy.sh:*)",
+      "Bash(./tools/deploy.sh:*)",
+      "Bash(bash tools/deploy.sh:*)"
+    ],
+    "deny": [
+      "Read(./**/rtls.env)",
+      "Read(./**/secrets.h)"
+    ]
+  }
+}

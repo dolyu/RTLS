@@ -12,3 +12,15 @@ __pycache__/
 *.elf
 *.map
 *.sqlite*
+# firmware / local secrets and settings
+secrets.h
+*.pem
+id_rsa*
+id_ed25519*
+.claude/settings.local.json
+CLAUDE.local.md
+# measurement data stays on the PC
+data/
+logs/
+*.jsonl
+*.jsonl.gz

@@ -1,0 +1,5 @@
+# PC: tests, simulator, accuracy plots (python -m pip install -r requirements-dev.txt)
+pytest
+numpy
+matplotlib
+pyserial

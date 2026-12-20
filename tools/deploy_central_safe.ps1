@@ -1,6 +1,6 @@
 # Back up pi01 engine/web code and config, then deploy engine + web (tools/deploy.sh central).
 # Field files kept: /var/lib/rtls/layout.json is not touched by deploy.sh; /etc/rtls/engine.json is
-# replaced by config/engine.json (same values as on pi01 on 2026-12-17 incl. range_gate 0.5/300, plus the Kalman filter).
+# REPLACED by config/engine.json, which is older than the live one (see CLAUDE.md): compare them before running this.
 # Rollback: tools\deploy_central_safe.ps1 -Rollback   (restores the newest backup and restarts engine + web)
 param([switch]$Rollback, [string]$Pi = "192.168.50.3")
 $ErrorActionPreference = "Stop"
@@ -9,4 +9,7 @@ if ($Rollback) {
     exit
 }
 ssh -o BatchMode=yes "crois@$Pi" 'b=~/rtls_backup/$(date +%Y%m%d_%H%M%S); mkdir -p $b && cp -a ~/rtls/engine ~/rtls/web $b/ && cp -p /etc/rtls/engine.json $b/ && echo "backup $b"'
-& "C:\Program Files\Git\bin\bash.exe" -c "cd /d/project/crois/RTLS/crois-rtls && tools/deploy.sh central"
+if ($LASTEXITCODE -ne 0) { throw "backup on $Pi failed, nothing deployed" }
+$env:RTLS_PI01 = $Pi
+Push-Location (Split-Path $PSScriptRoot)
+try { & "C:\Program Files\Git\bin\bash.exe" tools/deploy.sh central } finally { Pop-Location; Remove-Item Env:RTLS_PI01 }

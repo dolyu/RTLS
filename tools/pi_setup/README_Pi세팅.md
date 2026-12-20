@@ -27,7 +27,7 @@
 ## 3단계. 세팅 스크립트 실행 (각 Pi에서)
 PC에서 스크립트를 복사:
 ```
-scp D:\project\crois\RTLS\pi_setup\pi_setup.sh D:\project\crois\RTLS\pi_setup\pi_check.sh pi@rtls-pi01.local:~
+scp tools\pi_setup\pi_setup.sh tools\pi_setup\pi_check.sh pi@rtls-pi01.local:~
 ```
 Pi에 접속해서 (번호만 바꿔서):
 ```

@@ -1,6 +1,6 @@
 # Offline filter experiments (2026-12-18 home test)
 
-Data: `D:\project\crois\RTLS\data\hometest_20261218\` (captures from `accuracy.py capture --ranges`, plus the pi01
+Data: `hometest_20261218/` on the original PC, not in this repo (captures from `accuracy.py capture --ranges`, plus the pi01
 engine.json they were taken with). Run from the repo root (`crois-rtls`), data dir as argument.
 
 - `walk_jumps.py FILE` - frame jumps of the published position and which anchor's range moved at each jump.

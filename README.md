@@ -4,10 +4,20 @@
 
 > **모니터링용이다.** 충돌 방지, 비상 정지 같은 안전 기능에 쓰지 않는다. 가림(NLOS)이 있으면 위치가 틀리거나 잠시 끊길 수 있다.
 
+## 바로 이어서 작업하기
+
+```bash
+git clone https://github.com/dolyu/RTLS.git
+cd RTLS
+claude
+```
+Claude Code가 [CLAUDE.md](CLAUDE.md)를 자동으로 읽는다. 테스트 환경과 Pi 접속 준비는 [docs/HANDOFF.md](docs/HANDOFF.md)에 있다.
+
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
+| [docs/HANDOFF.md](docs/HANDOFF.md) | 현재 상태, 다음 할 일, 새 PC 준비 |
 | [docs/TEST_HISTORY.md](docs/TEST_HISTORY.md) | 날짜순 시험 이력, 배운 점, 다음 시험 전 점검표 |
 | [docs/test_results.md](docs/test_results.md) | Gate 판정과 T01~T09 상세 결과 (2026-12-14 기준) |
 | [docs/pipeline.html](docs/pipeline.html) | 거리 한 줄이 화면의 점이 되기까지 (2026-12-18 배포 설정 기준) |
@@ -103,7 +113,7 @@ sudo apt install -y mosquitto
 ~/rtls-venv/bin/pip install fastapi==0.168.0 uvicorn==0.56.0 websockets==17.4
 ```
 
-`/etc/rtls/rtls.env` (root:crois 640, **Git에 넣지 않음**):
+`/etc/rtls/rtls.env` (root:crois 640, **Git에 넣지 않음**, 틀은 `config/rtls.env.example`):
 ```
 ANCHOR_ID=A0            # pi01 A0, pi02 A1, pi03 A2, pi04 A3
 PI_NAME=pi01
