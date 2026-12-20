@@ -59,6 +59,7 @@
   }
 .chip .src{font-size:11px;opacity:.75;margin-top:2px;font-variant-numeric:tabular-nums}
 .fcbox{width:430px!important}.fcbox label{justify-content:flex-start!important}.fcbox table td,.fcbox table th{font-size:12px;padding:2px 4px}.fcsw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.obbox{width:430px!important}.obbox table td,.obbox table th{font-size:12px;padding:1px 3px;text-align:left}.obbox input{width:58px!important}.obbox input.nm{width:90px!important}.obbox input[type=checkbox]{width:auto!important}.obbox fieldset{border:1px solid var(--line);border-radius:6px;line-height:2}.obbox #obSh label{display:inline-flex;margin-left:8px}
 .mgwrap{position:relative}.mgbox{position:absolute;right:0;top:110%;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:6px;width:230px;box-shadow:0 6px 20px rgba(0,0,0,.15)}.mgbox[hidden]{display:none}.mgbox label{display:flex;justify-content:space-between;align-items:center;gap:6px}.mgbox input{width:70px;font:inherit;padding:2px 4px}
 .btn{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
 .btn.pri{background:#2b6cb0;color:#fff;border-color:#2b6cb0}.btn:disabled{opacity:.45;cursor:default}
@@ -104,6 +105,17 @@
       <label>아래 (−Y) <input id="mg_b" type="number" min="0" max="200" step="0.5"> m</label>
       <span class="hint">앵커 사각형 바깥으로 각 방향 몇 m 더 보일지. pi01에 저장되어 모든 화면에 같이 적용.</span>
       <button class="btn" onclick="setMargins({l:10,r:10,t:10,b:10})">모두 10 m</button></span></span>
+  <span class="legend mgwrap"><button id="obBtn" class="btn" onclick="toggleOb()" title="기둥처럼 신호를 막는 것을 입력하면, 가려진 앵커를 위치 계산에서 빼요">기둥 설정</button>
+    <span id="obBox" class="mgbox obbox" hidden>
+      <table><thead><tr><th>이름</th><th>왼쪽 X</th><th>아래 Y</th><th>가로 (X)</th><th>세로 (Y)</th><th></th></tr></thead><tbody id="obRows"></tbody></table>
+      <span><button class="btn" onclick="obAdd()">+ 좌표로 추가</button></span>
+      <fieldset><legend>앵커에서 잰 거리로 추가 (m)</legend>
+        <select id="obA"></select>에서 가까운 모서리까지 X <input id="obDx"> Y <input id="obDy"><br>기둥 크기 가로 <input id="obW"> 세로 <input id="obD">
+        <button class="btn" onclick="obAddFrom()">추가</button></fieldset>
+      <span>가려지는 구역 보기 <span id="obSh"></span></span>
+      <span class="hint">단위 m, 바닥에서 천장까지 막는 사각형으로 계산해요. 색이 진할수록 여러 앵커가 가려져요. 가려진 앵커는 나머지가 3개 이상일 때만 빼요.</span>
+      <span id="obMsg"></span>
+      <button class="btn pri" onclick="obSave()">저장 (엔진에 바로 적용)</button></span></span>
   <button id="dlBtn" class="btn" onclick="openDl()">데이터 다운로드</button>
   <button id="layoutBtn" class="btn" onclick="openLayout()">앵커 위치 설정</button>
 </header>
@@ -204,7 +216,7 @@ const srvNow = () => Date.now() + clockOffset;
 const color = t => COLORS[t] || "#4a5568";
 
 async function init() {
-  anchors = (await (await fetch("/api/anchors")).json()).anchors;
+  { const a = await (await fetch("/api/anchors")).json(); anchors = a.anchors; obstacles = a.obstacles || []; }
   applySnapshot(await (await fetch("/api/status")).json());
   for (const tag of ["R0", "R1", "R2", "R3"]) {
     const h = await (await fetch(`/api/history?tag=${tag}&from=${srvNow() - CHART_MS}`)).json();
@@ -339,6 +351,54 @@ function fit(canvas) {
   const ctx = canvas.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0); return [ctx, r.width, r.height];
 }
 let mapDirty = true;
+// ---- obstacles (pillars): boxes {name, x, y = lowest corner, w, d} in metres, saved in layout.json; the engine leaves out hidden anchors
+let obstacles = [], obEdit = null;
+let shadowOn = new Set((() => { try { const v = JSON.parse(localStorage.getItem("rtlsShadow")); if (Array.isArray(v)) return v; } catch {} return ["A0", "A1", "A2", "A3"]; })());
+const obShown = () => (obEdit || obstacles).filter(o => [o.x, o.y, o.w, o.d].every(v => typeof v === "number" && isFinite(v)) && o.w > 0 && o.d > 0);
+const obCorners = o => [[o.x, o.y], [o.x + o.w, o.y], [o.x + o.w, o.y + o.d], [o.x, o.y + o.d]];
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = q => { const h = []; for (const c of q) { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], c) <= 0) h.pop(); h.push(c); } h.pop(); return h; };
+  return half(p).concat(half(p.reverse()));
+}
+// area behind the box seen from anchor a: the box corners and the same corners pushed far away
+const shadowPoly = (a, o) => { const c = obCorners(o); return hull(c.concat(c.map(([x, y]) => { const n = 1000 / Math.max(0.01, Math.hypot(x - a[0], y - a[1])); return [x + (x - a[0]) * n, y + (y - a[1]) * n]; }))); };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+async function toggleOb() {
+  const b = document.getElementById("obBox"); b.hidden = !b.hidden; mapDirty = true;
+  if (b.hidden) { obEdit = null; return; }
+  try { const a = await (await fetch("/api/anchors")).json(); obstacles = a.obstacles || []; anchors = a.anchors; } catch (e) {}
+  obEdit = obstacles.map(o => ({...o})); document.getElementById("obMsg").textContent = "";
+  document.getElementById("obA").innerHTML = Object.keys(anchors).sort().map(k => `<option>${esc(k)}</option>`).join("");
+  document.getElementById("obSh").innerHTML = Object.keys(anchors).sort().map(k => `<label><input type="checkbox" ${shadowOn.has(k) ? "checked" : ""} onchange="obShadow('${esc(k)}', this.checked)"> ${esc(k)}</label>`).join("");
+  obRender();
+}
+function obShadow(k, on) { on ? shadowOn.add(k) : shadowOn.delete(k); try { localStorage.setItem("rtlsShadow", JSON.stringify([...shadowOn])); } catch {} mapDirty = true; }
+function obRender() {
+  document.getElementById("obRows").innerHTML = obEdit.map((o, i) => `<tr><td><input class="nm" value="${esc(o.name)}" oninput="obEdit[${i}].name=this.value"></td>`
+    + ["x", "y", "w", "d"].map(k => `<td><input value="${o[k] ?? ""}" oninput="obEdit[${i}].${k}=obNum(this.value);mapDirty=true"></td>`).join("")
+    + `<td><button class="btn" onclick="obEdit.splice(${i},1);obRender()">삭제</button></td></tr>`).join("") || `<tr><td colspan="6">없음</td></tr>`;
+  mapDirty = true;
+}
+const obNum = v => { v = String(v).trim().replace(",", "."); return v === "" || !isFinite(v) ? null : Number(v); };
+function obAdd(o) { obEdit.push(o || {name: `기둥 ${obEdit.length + 1}`, x: null, y: null, w: null, d: null}); obRender(); }
+function obAddFrom() {   // nearest corner measured from an anchor, toward the inside of the anchor area
+  const g = id => obNum(document.getElementById(id).value), a = anchors[document.getElementById("obA").value], [dx, dy, w, d] = ["obDx", "obDy", "obW", "obD"].map(g);
+  const msg = document.getElementById("obMsg");
+  if ([dx, dy, w, d].some(v => v == null || v < 0) || !w || !d) { msg.textContent = "거리와 크기를 m 단위 숫자로 넣어 주세요"; return; }
+  const P = Object.values(anchors), mid = i => (Math.min(...P.map(p => p[i])) + Math.max(...P.map(p => p[i]))) / 2;
+  const r = v => +v.toFixed(3);
+  obAdd({name: `기둥 ${obEdit.length + 1}`, x: r(a[0] <= mid(0) ? a[0] + dx : a[0] - dx - w), y: r(a[1] <= mid(1) ? a[1] + dy : a[1] - dy - d), w, d});
+  msg.textContent = "지도에서 자리를 확인한 뒤 저장하세요";
+}
+async function obSave() {
+  const msg = document.getElementById("obMsg");
+  try {
+    const r = await fetch("/api/obstacles", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({obstacles: obEdit})}), j = await r.json();
+    if (!r.ok) { msg.textContent = "저장 실패: " + (j.detail || r.status); return; }
+    obstacles = j.obstacles; obEdit = obstacles.map(o => ({...o})); obRender(); msg.textContent = "저장됨. 엔진이 2초 안에 적용해요";
+  } catch (e) { msg.textContent = "저장 실패: " + e.message; }
+}
 // screen interpolation: the drawn marker glides toward the latest position (time constant ANIM_TAU_MS)
 // instead of jumping; a gap > ANIM_SNAP_M (re-acquire, layout change) snaps.
 const is3d = () => Object.values(robots).some(r => r.solve_mode === "3d");
@@ -414,6 +474,18 @@ function drawMap() {
   ctx.strokeStyle = "#c3c9d3"; ctx.setLineDash([4, 4]); ctx.beginPath();
   order.forEach((k, i) => { const a = anchors[k]; i ? ctx.lineTo(px(a[0]), py(a[1])) : ctx.moveTo(px(a[0]), py(a[1])); });
   ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+  const obs = obShown();
+  if (obs.length) {
+    const path = c => { ctx.beginPath(); c.forEach((p, i) => i ? ctx.lineTo(px(p[0]), py(p[1])) : ctx.moveTo(px(p[0]), py(p[1]))); ctx.closePath(); };
+    ctx.save(); ctx.beginPath(); ctx.rect(px(x0), py(y1), (x1 - x0) * s, (y1 - y0) * s); ctx.clip();
+    ctx.fillStyle = "rgba(214,69,69,0.10)";
+    for (const [k, a] of Object.entries(anchors)) if (shadowOn.has(k)) for (const o of obs) { path(shadowPoly(a, o)); ctx.fill(); }
+    ctx.restore();
+    for (const o of obs) {
+      path(obCorners(o)); ctx.fillStyle = "#8a7f72"; ctx.fill(); ctx.strokeStyle = "#5a5148"; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = "#1d2330"; ctx.font = "11px system-ui"; ctx.fillText(o.name, px(o.x), py(o.y + o.d) - 4);
+    }
+  }
   const now = srvNow();
   for (const [k, a] of Object.entries(anchors)) {
     const rx = anchorRx[k], live = rx && rx.last_range_ms && now - rx.last_range_ms < STALE_MS;
@@ -548,7 +620,7 @@ function drawPanel() {
       <div class="top"><span class="id">${tag}</span>${badge(GRADE[q.grade] || ["b-off", q.grade || "–"])}${badge(ALIVE_BADGE[r.alive_state] || ["b-off", r.alive_state])}</div>
       <div class="xy">${xy}</div>
       <div class="meta"><span>${(r.pos_hz ?? 0).toFixed(1)} Hz</span><span>위치 ${fmtAge(r.pos_ts_ms ? Math.max(0, now - r.pos_ts_ms) : null)}${r.pos_stale ? " · STALE" : ""}</span>
-        <span>앵커 ${q.n_anchors ?? "–"}${res}${r.solve_mode === "3d" && q.vdop != null ? ` · VDOP ${q.vdop.toFixed(1)}` : ""}${q.reason ? " · " + q.reason : ""}</span>
+        <span>앵커 ${q.n_anchors ?? "–"}${res}${r.solve_mode === "3d" && q.vdop != null ? ` · VDOP ${q.vdop.toFixed(1)}` : ""}${(q.blocked || []).length ? " · 기둥에 가림: " + q.blocked.join(", ") : ""}${q.reason ? " · " + q.reason : ""}</span>
         <span>${r.status ? `상태 boot ${r.status.boot_id} #${r.status.status_seq}` : "상태 미수신"}</span></div></div>`;
   }).join(""));
   setHTML("anc", Object.keys(anchors).sort().map(k => {
@@ -662,6 +734,15 @@ function draw3d() {
   order.forEach((k, i) => { const a = anchors[k], b = anchors[order[(i + 1) % order.length]]; line(a, b, "#b7a0d8", 1.2, [2, 3]); });
   // collect drawables, draw far to near
   const items = [];
+  for (const o of obShown()) {
+    const c = obCorners(o);
+    items.push({d: P(o.x + o.w / 2, o.y + o.d / 2, zTop / 2)[2], f: () => {
+      const side = c.map((p, i) => [p, c[(i + 1) % 4]]).sort((a, b) => P((b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, 0)[2] - P((a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, 0)[2]);
+      const face = q => { ctx.beginPath(); q.forEach((p, i) => { const v = P(...p); i ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1]); }); ctx.closePath(); ctx.fillStyle = "rgba(138,127,114,.75)"; ctx.fill(); ctx.strokeStyle = "#5a5148"; ctx.lineWidth = 1; ctx.stroke(); };
+      for (const [p, q] of side) face([[...p, 0], [...q, 0], [...q, zTop], [...p, zTop]]);
+      face(c.map(p => [...p, zTop]));
+    }});
+  }
   const now = srvNow();
   for (const [k, a] of A) {
     const rx = anchorRx[k], live = rx && rx.last_range_ms && now - rx.last_range_ms < STALE_MS;

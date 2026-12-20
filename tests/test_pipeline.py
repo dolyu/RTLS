@@ -279,3 +279,27 @@ def test_drop_only_anchor_that_reads_long(eng):
     o = fix(2, min_excess_long_m=0.5, max_residual_after_m=0.5)
     assert o["dropped"] == "A2" and o["pos_valid"]
     assert abs(o["x_raw_m"] - 4.5) < 0.6 and abs(o["y_raw_m"] - 3.4) < 0.7
+
+
+def test_pillar_hides_anchor(eng):
+    assert engine.crosses_box((4.8, 3.0), (0, 6.8), (0.97, 4.73, 1.905, 5.765))
+    assert not engine.crosses_box((2.1, 2.3), (0, 0), (0.97, 4.73, 1.905, 5.765))
+    import math
+    eng.anchors = dict(A0=[0, 0, 2.2], A1=[9.0, 0, 2.0], A2=[0, 6.8, 2.2], A3=[9.0, 6.8, 2.0])
+    eng.cfg.update(tag_height={"R0": 1.2}, max_residual_m=1.5, obstacles=[{"name": "p", "x": 0.97, "y": 4.73, "w": 0.935, "d": 1.035}],
+                   obstacle_drop={"enabled": True, "margin_m": 0.1})
+    p = (4.8, 3.0, 1.2)
+
+    def fix(seq, **extra):
+        rr = {a: [math.dist(q, p) + extra.get(a, 0)] for a, q in eng.anchors.items()}
+        eng.solve(("R0", seq), {"ts": eng.clock["t"], "ranges": rr, "src": {"A0"}})
+        return [o for k, o in list(eng.out.queue) if k == "pos"][-1]
+
+    assert fix(1)["blocked"] == []  # no earlier position yet
+    o = fix(2, A2=0.4)
+    assert o["blocked"] == ["A2"] and o["n_anchors"] == 3 and math.dist((o["x_raw_m"], o["y_raw_m"]), p[:2]) < 0.02
+    assert fix(3, A0=3.0)["blocked"] == []  # the clear anchors disagree: all are used again
+    eng.clock["t"] += 5000
+    assert fix(4)["blocked"] == []  # last position too old
+    eng.cfg["obstacle_drop"] = {"enabled": False}
+    assert fix(5)["blocked"] == []

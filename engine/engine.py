@@ -42,6 +42,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rtls_solver import geometry_ok, solve_xy, solve_xyz  # noqa: E402
 
 
+def crosses_box(p, a, box):
+    """True if the floor-plan segment p-a passes through box (x0, y0, x1, y1)."""
+    t0, t1 = 0.0, 1.0
+    for q, d, lo, hi in ((p[0], a[0] - p[0], box[0], box[2]), (p[1], a[1] - p[1], box[1], box[3])):
+        if abs(d) < 1e-9:
+            if not lo < q < hi:
+                return False
+        else:
+            u, v = sorted(((lo - q) / d, (hi - q) / d))
+            t0, t1 = max(t0, u), min(t1, v)
+    return t0 < t1
+
+
 def hdop_xy(anchors_xyz, xy, z):
     """2D horizontal dilution of precision at (x, y, tag height z) for these anchors (9.0 if singular)."""
     a11 = a22 = a12 = 0.0
@@ -287,6 +300,9 @@ class Engine:
                 self.counters["gate_bypass"] = self.counters.get("gate_bypass", 0) + 1
             else:
                 dist = gated
+            dist_open = dist
+            res["blocked"] = self.blocked_anchors(r, g["ts"], dist)
+            dist = {a: v for a, v in dist.items() if a not in res["blocked"]}
             used = res["anchors"] = sorted(dist)
             res["n_anchors"] = len(used)
             axyz = [self.anchors[a] for a in used]
@@ -301,6 +317,13 @@ class Engine:
                 hw = ({"huber_long_m": rw.get("long_m", 0.1), "huber_short_m": rw.get("short_m", 0.3)}
                       if rw.get("enabled") else {})
                 xy, rms = solve_xy(axyz, d, z, x0=x0, **hw)
+                if res["blocked"] and rms > self.cfg["obstacle_drop"].get("max_residual_after_m", 0.5):
+                    # the anchors thought to be clear disagree (wrong last position?): use every anchor again
+                    res["blocked"], dist = [], dist_open
+                    used = res["anchors"] = sorted(dist)
+                    res["n_anchors"] = len(used)
+                    axyz, d = [self.anchors[a] for a in used], [dist[a] for a in used]
+                    xy, rms = solve_xy(axyz, d, z, x0=x0, **hw)
                 lo = self.cfg.get("outlier_leave_one_out", {})
                 if lo.get("enabled") and len(used) >= 4 and rms > lo.get("try_above_residual_m", 0.2):
                     # min_excess_long_m: a blocked path only makes a range longer, so an anchor may be dropped only if
@@ -353,6 +376,23 @@ class Engine:
         self.out.put(("pos", res))
         if self.cfg.get("publish_state_on_solve", False):
             self.publish_state(r)
+
+    def blocked_anchors(self, r, ts, dist):
+        """Anchors hidden from the last position (< max_age_ms old) by an obstacle of the layout, config obstacle_drop.
+        Obstacles are floor-plan boxes {x, y (lowest corner), w, d} in metres, taken as full height.
+        Empty when too few anchors would remain."""
+        ob = self.cfg.get("obstacle_drop") or {}
+        boxes = self.cfg.get("obstacles") or []
+        last = r.last_valid
+        if not (ob.get("enabled") and boxes and last) or ts - last["ts_ms"] > ob.get("max_age_ms", 1000):
+            return []
+        m, p = ob.get("margin_m", 0.1), (last["x_m"], last["y_m"])
+        hid = sorted(a for a in dist if any(
+            crosses_box(p, self.anchors[a], (b["x"] - m, b["y"] - m, b["x"] + b["w"] + m, b["y"] + b["d"] + m)) for b in boxes))
+        left = [self.anchors[a] for a in dist if a not in hid]
+        if len(left) < self.cfg["min_anchors"] or not geometry_ok(left, self.cfg["min_area_m2"]):
+            return []
+        return hid
 
     def solve_3d(self, res, used, axyz, d, z_tag, xy2, rms2):
         """solve_mode "3d" (config z3d): needs >= min_anchors (4), z kept in [z_min_m, z_max_m], vdop <= max_vdop.
@@ -559,6 +599,7 @@ class Engine:
                 "quality": {"grade": grade, "n_anchors": (om or r.pos)["n_anchors"] if r.pos else 0,
                             "residual_m": (om or r.pos)["residual_m"] if r.pos else None,
                             "reason": r.pos.get("reason") if r.pos else "no data",
+                            "blocked": r.pos.get("blocked") or [] if r.pos else [],
                             "vdop": r.pos.get("vdop") if r.pos else None,
                             "z_reason": r.pos.get("z_reason") if r.pos else None},
                 "last_comm_ms": max(r.last_range_ms or 0, r.last_status_ms or 0) or None,
@@ -585,7 +626,7 @@ class Engine:
             self.publish_state(r)
 
 
-LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height", "solve_mode", "z3d")
+LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height", "solve_mode", "z3d", "obstacles")
 
 
 def load_layout(cfg):
@@ -677,7 +718,7 @@ def main():
                 with eng.lock:
                     eng.anchors = cfg["anchors"]
                     eng.groups.clear()
-                log.info("layout.json reloaded: anchors %s, tag_height %s", cfg["anchors"], cfg.get("tag_height"))
+                log.info("layout.json reloaded: anchors %s, tag_height %s, obstacles %s", cfg["anchors"], cfg.get("tag_height"), cfg.get("obstacles"))
         eng.tick()
         if time.time() - last_state >= period:
             eng.publish_all()

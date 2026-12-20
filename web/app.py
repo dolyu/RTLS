@@ -46,7 +46,7 @@ def now_ms():
 
 DATA_DIR = os.environ.get("RTLS_DATA_DIR", "/var/lib/rtls")
 LAYOUT_PATH = os.path.join(DATA_DIR, "layout.json")  # read by the engine every 2 s (overrides engine.json)
-LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height", "solve_mode", "z3d")
+LAYOUT_KEYS = ("anchors", "tag_height", "default_tag_height", "solve_mode", "z3d", "obstacles")
 
 
 def load_cfg():
@@ -218,7 +218,8 @@ def anchors():
     cfg = load_cfg()
     return {"anchors": cfg["anchors"], "tag_height": cfg.get("tag_height", {}),
             "default_tag_height": cfg.get("default_tag_height", 1.0), "layout": cfg["_layout"],
-            "solve_mode": cfg.get("solve_mode", "2d"), "z3d": cfg.get("z3d", {})}
+            "solve_mode": cfg.get("solve_mode", "2d"), "z3d": cfg.get("z3d", {}),
+            "obstacles": cfg.get("obstacles") or [], "obstacle_drop": cfg.get("obstacle_drop") or {}}
 
 
 @app.post("/api/anchors")
@@ -257,8 +258,39 @@ def save_anchors(body: dict = Body(...)):
     if z3.get("z_min_m", 0) >= z3.get("z_max_m", 3):
         raise HTTPException(400, "Z 최소가 최대보다 크거나 같음")
     lay = {"anchors": anchors, "tag_height": th, "solve_mode": mode, "z3d": z3,
+           "obstacles": cfg.get("obstacles") or [],
            "default_tag_height": num(body.get("default_tag_height", cfg.get("default_tag_height", 1.0)), 0, 10, "기본 태그 높이"),
            "updated_ms": now_ms(), "note": str(body.get("note", ""))[:200], "input": body.get("input")}
+    write_layout(lay, cfg)
+    return {"ok": True, "layout": lay, "polygon_area_m2": round(hull_area, 2)}
+
+
+@app.post("/api/obstacles")
+def save_obstacles(body: dict = Body(...)):
+    """{"obstacles": [{"name", "x", "y" (lowest corner), "w" (x size), "d" (y size)}, ...]} in metres: replaces the list."""
+    src = body.get("obstacles")
+    if not isinstance(src, list) or len(src) > 30:
+        raise HTTPException(400, "obstacles: 목록 필요 (최대 30개)")
+    obs = []
+    for i, o in enumerate(src, 1):
+        if not isinstance(o, dict):
+            raise HTTPException(400, f"기둥 {i}: 형식 오류")
+        n = str(o.get("name") or f"기둥 {i}")[:40]
+        obs.append({"name": n, "x": num(o.get("x"), -500, 500, f"{n} X"), "y": num(o.get("y"), -500, 500, f"{n} Y"),
+                    "w": num(o.get("w"), 0.05, 100, f"{n} 가로"), "d": num(o.get("d"), 0.05, 100, f"{n} 세로")})
+    cfg = load_cfg()
+    for o in obs:
+        for a, p in cfg["anchors"].items():
+            if o["x"] < p[0] < o["x"] + o["w"] and o["y"] < p[1] < o["y"] + o["d"]:
+                raise HTTPException(400, f"{o['name']} 안에 앵커 {a}가 들어감. 위치를 확인하세요")
+    lay = {**{k: cfg[k] for k in LAYOUT_KEYS if k in cfg}, **{k: v for k, v in (cfg["_layout"] or {}).items() if v is not None},
+           "obstacles": obs}
+    lay.setdefault("updated_ms", now_ms())
+    write_layout(lay, cfg)
+    return {"ok": True, "obstacles": obs}
+
+
+def write_layout(lay, cfg):
     hist = os.path.join(DATA_DIR, "layout_history")
     os.makedirs(hist, exist_ok=True)
     if os.path.exists(LAYOUT_PATH):
@@ -270,7 +302,6 @@ def save_anchors(body: dict = Body(...)):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(lay, f, indent=1, ensure_ascii=False)
     os.replace(tmp, LAYOUT_PATH)
-    return {"ok": True, "layout": lay, "polygon_area_m2": round(hull_area, 2)}
 
 
 TIME_PATH = os.path.join(DATA_DIR, "time_sync.json")
