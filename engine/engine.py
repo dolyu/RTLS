@@ -303,6 +303,9 @@ class Engine:
                 xy, rms = solve_xy(axyz, d, z, x0=x0, **hw)
                 lo = self.cfg.get("outlier_leave_one_out", {})
                 if lo.get("enabled") and len(used) >= 4 and rms > lo.get("try_above_residual_m", 0.2):
+                    # min_excess_long_m: a blocked path only makes a range longer, so an anchor may be dropped only if
+                    # its range exceeds the distance from the fix of the others by this much (None = any anchor)
+                    long_m, rms_after = lo.get("min_excess_long_m"), lo.get("max_residual_after_m")
                     best = None
                     for k in range(len(used)):
                         sub = [i for i in range(len(used)) if i != k]
@@ -310,6 +313,10 @@ class Engine:
                         if not geometry_ok(sa, self.cfg["min_area_m2"]):
                             continue
                         sxy, srms = solve_xy(sa, [d[i] for i in sub], z, x0=x0, **hw)
+                        if rms_after is not None and srms > rms_after:
+                            continue
+                        if long_m is not None and d[k] - math.dist((sxy[0], sxy[1], z), axyz[k]) < long_m:
+                            continue
                         if best is None or srms < best[2]:
                             best = (k, sxy, srms)
                     if best and best[2] < rms * lo.get("improve_ratio", 0.5):
@@ -317,13 +324,14 @@ class Engine:
                         xy, rms = best[1], best[2]
                         self.counters["loo_drop"] += 1
                         res["n_anchors"] = len(used) - 1
+                kept = [p for a, p in zip(used, axyz) if a != res["dropped"]]
                 zr = None
                 if res["solve_mode"] == "3d":  # optional height: 3D fix replaces the 2D one when it is well-conditioned
                     xy, rms, zr = self.solve_3d(res, used, axyz, d, z, xy, rms)
                 res.update(x_raw_m=round(float(xy[0]), 3), y_raw_m=round(float(xy[1]), 3), residual_m=round(rms, 3))
                 if rms <= self.cfg["max_residual_m"]:
                     res["pos_valid"] = True
-                    fx, fy = self.smooth(r, g["ts"], float(xy[0]), float(xy[1]), quality=(rms, hdop_xy(axyz, xy, z)))
+                    fx, fy = self.smooth(r, g["ts"], float(xy[0]), float(xy[1]), quality=(rms, hdop_xy(kept, xy, z)))
                     if (self.cfg.get("debug_stages") or {}).get("enabled"):
                         self.debug_stages(r, g["ts"], dist_all, z, xy, (fx, fy))
                     res.update(x_m=round(fx, 3), y_m=round(fy, 3))

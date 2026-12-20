@@ -257,3 +257,25 @@ def test_debug_stages_in_state(eng):
     eng.cfg["debug_stages"] = {"enabled": False}
     eng.publish_state(eng.robots["R0"])
     assert "stages" not in json.loads(eng.client.msgs[-1][1])
+
+
+def test_drop_only_anchor_that_reads_long(eng):
+    """Centre of the 2026-12-20 site: A2 behind a pillar read 5 m long and plain leave-one-out dropped A3 (6 m error)."""
+    eng.cfg.update(solve_mode="2d", max_residual_m=1.5, robust_weights={"enabled": True, "long_m": 0.1, "short_m": 0.3},
+                   tag_height={"R0": 0.73}, range_offset_m=-0.6, range_offset_m_by_anchor={}, range_scale=1.0)
+    eng.anchors = dict(A0=[0, 0, 2.2], A1=[9.0, 0, 2.0], A2=[0, 6.8, 2.2], A3=[9.0, 6.8, 2.0])
+    ranges = {"A0": [6.07], "A1": [5.83], "A2": [11.39], "A3": [6.19]}
+
+    def fix(seq, **lo):
+        eng.cfg["outlier_leave_one_out"] = dict({"enabled": True, "try_above_residual_m": 0.5, "improve_ratio": 1.0}, **lo)
+        eng.robots.clear()
+        eng.solve(("R0", seq), {"ts": eng.clock["t"], "ranges": ranges, "src": {"A0"}})
+        while True:
+            kind, o = eng.out.get_nowait()
+            if kind == "pos":
+                return o
+
+    assert fix(1)["dropped"] == "A3"
+    o = fix(2, min_excess_long_m=0.5, max_residual_after_m=0.5)
+    assert o["dropped"] == "A2" and o["pos_valid"]
+    assert abs(o["x_raw_m"] - 4.5) < 0.6 and abs(o["y_raw_m"] - 3.4) < 0.7
