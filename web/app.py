@@ -6,6 +6,8 @@ REST: /api/anchors (GET; POST saves the site layout), /api/status, /api/history?
 Run: uvicorn app:app --host 0.0.0.0 --port 8000 (see rtls-web.service)
 """
 import asyncio
+import logging
+import threading
 import csv
 import gzip
 import zlib
@@ -18,8 +20,10 @@ import sqlite3
 import time
 
 import paho.mqtt.client as mqtt
-from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
+
+import timesync
 
 ENGINE_CFG = os.environ.get("ENGINE_CONFIG", "/etc/rtls/engine.json")
 DB_PATH = os.environ.get("RTLS_DB", "/var/lib/rtls/rtls.sqlite")
@@ -111,6 +115,8 @@ def on_mqtt(topic, payload):
         rx["last_alive_ms"] = msg.get("rx_ts_ms", t)
         rx["pi"] = msg.get("pi")
     elif parts[2] == "gateway":
+        if msg.get("online") and msg.get("last_seen"):  # that Pi's clock minus ours, seconds (message delay included)
+            msg["clock_diff_s"] = round((msg["last_seen"] - t) / 1000, 1)
         state["gateways"][msg.get("pi", parts[3])] = msg
 
 
@@ -265,6 +271,34 @@ def save_anchors(body: dict = Body(...)):
         json.dump(lay, f, indent=1, ensure_ascii=False)
     os.replace(tmp, LAYOUT_PATH)
     return {"ok": True, "layout": lay, "polygon_area_m2": round(hull_area, 2)}
+
+
+TIME_PATH = os.path.join(DATA_DIR, "time_sync.json")
+time_lock = threading.Lock()
+
+
+@app.post("/api/time")
+def browser_time(request: Request, body: dict = Body(...)):
+    """{"client_ms": <browser UTC epoch ms>, "force": true for the button}: see timesync.decide(). Returns the Pi - browser difference and what was done."""
+    c = body.get("client_ms")
+    if isinstance(c, bool) or not isinstance(c, (int, float)) or not 0 < c < 4e12:
+        raise HTTPException(400, "client_ms: UTC epoch ms")
+    with time_lock:  # two screens opened together must not set it twice
+        s = now_ms()
+        cfg = load_cfg().get("auto_time") or {}
+        big = cfg.get("enabled") and abs(c - s) > 1000 * cfg.get("min_diff_s", 2)
+        do, why = timesync.decide(cfg, c, s, state["gateways"], bool(big) and timesync.internet_synced(), timesync.already_done(TIME_PATH),
+                                   force=body.get("force") is True)
+        if do:
+            who = request.client.host if request.client else ""
+            try:
+                timesync.apply(c, s, TIME_PATH, who)
+            except Exception as e:
+                logging.getLogger("uvicorn.error").error("time set failed: %s", e)
+                do, why = False, "failed"
+            else:
+                logging.getLogger("uvicorn.error").warning("clock set from browser %s: %+.1f s", who, (c - s) / 1000)
+    return {"set": do, "reason": why, "pi_minus_browser_s": round((s - c) / 1000, 1)}
 
 
 @app.get("/api/status")

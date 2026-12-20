@@ -83,6 +83,8 @@
   <h1>CROIS RTLS 관제</h1>
   <span id="conn">연결 중…</span>
   <span class="legend" id="clock"></span>
+  <span class="legend" id="piClock"></span>
+  <button onclick="setPiClock()" title="이 기기의 시각으로 Pi 시계를 맞춤 (엔진이 재시작되어 위치가 몇 초 멈춤)">Pi 시계 맞추기</button>
   <label class="legend">위치 표시 <select id="dispSel" onchange="setDisplay(this.value)">
     <option value="0">실시간 (엔진 발행마다)</option><option value="1000">1초마다</option></select></label>
   <label class="legend" title="표시 위치에서 이 거리 안의 움직임은 지도/카드에 반영하지 않음 (정지 떨림 숨김)">데드존 <select id="dzSel" onchange="setDeadzone(this.value)">
@@ -217,9 +219,30 @@ async function init() {
   setMargins(mapMargin, false); loadView();
   connect();
   setInterval(syncClock, 10000);
+  autoPiClock(); setInterval(autoPiClock, 15000);
   requestAnimationFrame(draw);
   if (location.hash === "#layout") { await openLayout(); calcLayout(); }
   if (location.hash === "#download") await openDl();
+}
+async function postTime(force) {
+  const r = await fetch("/api/time", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({client_ms: Date.now(), force})});
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+const diffText = s => { const a = Math.abs(s), t = a < 120 ? a.toFixed(1) + "초" : Math.round(a / 60) + "분"; return t + (s < 0 ? " 느림" : " 빠름"); };
+function showPiClock(r) {  // quiet unless something is off
+  const el = document.getElementById("piClock"), late = Object.keys(gateways).filter(p => Math.abs(gateways[p].clock_diff_s || 0) > 2);
+  if (r.set) el.textContent = `Pi 시계 맞춤 (${diffText(r.pi_minus_browser_s)} → 0)`;
+  else if (late.length) el.textContent = `시계 맞추는 중: ${late.join(", ")}`;
+  else if (Math.abs(r.pi_minus_browser_s) > 2) el.textContent = `Pi 시계 ${diffText(r.pi_minus_browser_s)}` + (r.reason.startsWith("waiting:") ? ` (${r.reason.slice(8)} 연결 대기)` : "");
+  else el.textContent = "";
+}
+async function autoPiClock() { try { showPiClock(await postTime(false)); } catch (e) {} }
+async function setPiClock() {
+  if (!confirm(`Pi 시계를 이 기기의 시각(${new Date().toLocaleString("ko-KR")})으로 맞출까요?\n엔진이 재시작되어 위치가 몇 초 멈춥니다.`)) return;
+  const el = document.getElementById("piClock"), why = {ok: "이미 맞아요 (2초 이내)", internet: "인터넷 시각을 쓰는 중이라 바꾸지 않았어요", browser_clock: "이 기기의 시계가 이상해요", off: "설정에서 꺼져 있어요", failed: "맞추지 못했어요 (pi01 로그 확인)"};
+  el.textContent = "Pi 시계 맞추는 중…";
+  try { const r = await postTime(true); if (r.set) showPiClock(r); else el.textContent = why[r.reason] || r.reason; } catch (e) { el.textContent = "맞추지 못했어요: " + e.message; }
 }
 async function syncClock() {
   try { const st = await (await fetch("/api/status")).json(); clockOffset = st.server_ts_ms - Date.now(); } catch (e) {}
